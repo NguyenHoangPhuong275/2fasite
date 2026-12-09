@@ -1,0 +1,375 @@
+/* Responsive Breakpoints */
+@media (hover: none) {
+  .control-pane::before,
+  .otp-stage-card::before {
+    display: none;
+  }
+}
+
+@media (max-width: 1079px) {
+  .inbox-workbench {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .inbox-list-pane {
+    border-right: 0;
+  }
+
+  .inbox-list {
+    max-height: clamp(22rem, calc(100dvh - 18rem), 40rem);
+  }
+
+  .inbox-detail-pane {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 1.25rem;
+    padding: 1.5rem 0;
+  }
+
+  .control-pane {
+    min-height: 0;
+  }
+
+  .otp-stage-card {
+    min-height: 12.5rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .workspace {
+    padding: env(safe-area-inset-top, 0px) 1rem max(1.5rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .brand-row {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    min-height: 3.75rem;
+    padding: 0.55rem 0 0.25rem;
+  }
+
+  .brand {
+    min-height: 2.75rem;
+    gap: 0.45rem;
+  }
+
+  .brand img {
+    width: 1.625rem;
+    height: 1.625rem;
+  }
+
+  .brand h1 {
+    font-size: 0.84rem;
+    letter-spacing: 0.03em;
+  }
+
+  .countdown-box {
+    order: 3;
+    flex: 1 0 100%;
+    min-height: 1.5rem;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+
+  .countdown-box.is-hidden {
+    display: none;
+  }
+
+  .mode-switch {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .mode-options {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+  }
+
+  .mode-option {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0 0.58rem;
+    border-radius: 0.5rem;
+    font-size: 0.8rem;
+  }
+
+  .mode-indicator {
+    border-radius: 0.5rem;
+  }
+
+  .workbench {
+    gap: 0;
+    padding: 0.9rem 0 1rem;
+  }
+
+  /* Unified sleek single-card composition for 2FA & Higgsfield on mobile */
+  .otp-shell:not([data-mode="microsoft"]) .control-pane {
+    padding: 1.15rem 1rem 1.05rem;
+    border: 1px solid var(--border-subtle);
+    border-bottom: 0;
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: none;
+  }
+
+  .otp-shell:not([data-mode="microsoft"]) .otp-stage-card {
+    min-height: 11.75rem;
+    border: 1px solid var(--border-subtle);
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 1rem 1rem;
+    box-shadow: 0 1.25rem 3rem rgba(8, 2, 3, 0.34);
+  }
+
+  .otp-shell:not([data-mode="microsoft"]) .stage-header {
+    padding: 0.85rem 1rem 0;
+    border-bottom: 0;
+    background: transparent;
+  }
+
+  .otp-shell:not([data-mode="microsoft"]) .mail-meta {
+    margin-top: 0.85rem;
+    padding: 0.8rem 1rem;
+    border-color: var(--border-subtle);
+    border-radius: 0.85rem;
+  }
+
+  /* Microsoft mobile — compact input header + full-height inbox */
+  .otp-shell[data-mode="microsoft"] .workbench {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.85rem;
+    padding: 0.9rem 0 1rem;
+  }
+
+  .otp-shell[data-mode="microsoft"] .control-pane {
+    padding: 1.05rem 1rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1rem;
+    box-shadow: none;
+  }
+
+  .otp-shell[data-mode="microsoft"] .stage-pane {
+    flex: 1 1 auto;
+  }
+
+  .otp-shell[data-mode="microsoft"] .inbox-panel {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    border-color: var(--border-subtle);
+    border-radius: 1rem;
+  }
+
+  .otp-shell[data-mode="microsoft"] .inbox-empty {
+    flex: 1 1 auto;
+    min-height: 15rem;
+  }
+
+  .mode-intro {
+    margin-bottom: 0.85rem;
+  }
+
+  .mode-heading {
+    font-size: 1.12rem;
+  }
+
+  .input-row {
+    gap: 0.5rem;
+  }
+
+  .secret-input {
+    height: 3rem;
+    padding: 0 0.85rem;
+    font-size: 1rem;
+  }
+
+  .secret-input::placeholder {
+    font-size: 0.82rem;
+  }
+
+  .submit-btn,
+  .cancel-btn {
+    height: 3rem;
+  }
+
+  .submit-btn {
+    min-width: 0;
+    padding: 0 0.95rem;
+    gap: 0.35rem;
+    font-size: 0.88rem;
+  }
+
+  .cancel-btn {
+    min-width: 0;
+    padding: 0 0.85rem;
+    font-size: 0.84rem;
+  }
+
+  .input-row:has(.cancel-btn:not([hidden])) {
+    flex-wrap: wrap;
+  }
+
+  .input-row:has(.cancel-btn:not([hidden])) .secret-input {
+    flex: 1 0 100%;
+  }
+
+  .input-row:has(.cancel-btn:not([hidden])) .submit-btn,
+  .input-row:has(.cancel-btn:not([hidden])) .cancel-btn {
+    flex: 1 1 0;
+  }
+
+  .otp-container {
+    padding: 0.65rem 1rem 1.45rem;
+  }
+
+  .otp-digits {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) 0.38rem repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .otp-digits[data-length="8"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 0.3rem repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+
+  .otp-digit {
+    height: 4.35rem;
+    font-size: clamp(1.85rem, 9.5vw, 2.75rem);
+  }
+
+  .otp-digits[data-length="8"] .otp-digit {
+    font-size: clamp(1.4rem, 7.2vw, 2.15rem);
+  }
+
+  .otp-digit-sep {
+    width: 0.28rem;
+    height: 0.28rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .inbox-reader {
+    width: calc(100% - 0.75rem);
+    max-width: calc(100% - 0.75rem);
+    height: calc(100dvh - 0.75rem);
+    max-height: calc(100dvh - 0.75rem);
+  }
+
+  .inbox-reader-header {
+    padding: 0.85rem 0.95rem;
+  }
+
+  .inbox-reader-title {
+    flex-wrap: wrap;
+  }
+
+  .inbox-reader-meta {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .inbox-reader-meta .inbox-date {
+    grid-column: 2;
+  }
+
+  .inbox-reader-content {
+    margin: 0.7rem 0.95rem 0.95rem;
+  }
+
+  .copy-toast-dialog {
+    min-height: 13rem;
+    padding: 2rem 1.25rem 2.25rem;
+  }
+
+  .copy-toast-icon {
+    width: 4.5rem;
+    height: 4.5rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .workspace {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .brand img {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
+  .brand h1 {
+    font-size: 0.78rem;
+  }
+
+  .mode-option {
+    min-width: 2.4rem;
+    padding: 0 0.42rem;
+    font-size: 0.74rem;
+  }
+
+  .input-row {
+    flex-direction: column;
+  }
+
+  .submit-btn,
+  .cancel-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .workspace::before {
+    animation: none !important;
+  }
+
+  .control-pane::before,
+  .otp-stage-card::before,
+  .skeleton-bar::after,
+  .preview-skeleton-line::after {
+    display: none;
+  }
+
+  .copy-toast.show .copy-toast-ring-progress,
+  .copy-toast.show .copy-toast-check {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  .progress-fill.is-indeterminate {
+    width: 100%;
+    transform: none;
+    opacity: 0.65;
+  }
+
+  .otp-container.is-loading[data-empty="true"] .otp-digit {
+    border-bottom-color: var(--accent);
+  }
+
+  .otp-container.is-loading[data-empty="true"] .otp-digit::after {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .secret-input:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

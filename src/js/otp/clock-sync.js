@@ -4,13 +4,15 @@ import {
   SERVER_TIME_ENDPOINT,
 } from "./constants.js";
 
+const MAX_CLOCK_OFFSET_MS = 12 * 60 * 60 * 1000;
+
 export function createClockSync() {
   let offsetMs = 0;
   let syncedAt = 0;
   let pendingSync = null;
 
   function applyOffset(value) {
-    if (!Number.isFinite(value) || Math.abs(value) > 12 * 60 * 60 * 1000) {
+    if (!Number.isFinite(value) || Math.abs(value) > MAX_CLOCK_OFFSET_MS) {
       return false;
     }
 
@@ -37,7 +39,7 @@ export function createClockSync() {
       }
 
       const payload = await response.json();
-      const serverTime = Number(payload.serverTime);
+      const serverTime = Number(payload?.serverTime);
       if (!Number.isFinite(serverTime)) {
         throw new Error("Invalid time payload");
       }

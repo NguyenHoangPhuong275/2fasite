@@ -3,53 +3,144 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Tạo mã xác thực 2FA." />
+  <meta name="description" content="Tạo mã 2FA, lấy OTP Higgsfield và đọc hộp thư Microsoft." />
   <meta name="theme-color" content="#120d0e" />
+  <meta name="color-scheme" content="dark" />
   <title>DOVIE 2FA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap&subset=vietnamese" rel="stylesheet" />
+  <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
   <link rel="stylesheet" href="./src/css/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Space+Grotesk:wght@400..700&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/png" href="./assets/images/favicon.png" />
   <script defer src="https://cdn.jsdelivr.net/npm/otpauth@9.5.0/dist/otpauth.umd.min.js" integrity="sha384-rFUkwG+rUMD/wEADnQl6+bR2/HK5vGb/z3mhxlm0RiZn8Pu87oE3boiM62B/5Fv7" crossorigin="anonymous"></script>
   <script type="module" src="./src/js/script.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#rawInput">Chuyển đến ô nhập</a>
+
   <main class="workspace">
-    <section id="otpTool" class="otp-card" aria-labelledby="appTitle">
+    <section id="otpTool" class="otp-shell" aria-labelledby="appTitle" data-mode="2fa">
       <header class="brand-row">
         <div class="brand">
-          <img src="./assets/images/logo.png" alt="" />
+          <img src="./assets/images/logo.png" alt="" width="32" height="32" decoding="async" />
           <h1 id="appTitle">DOVIE <span>2FA</span></h1>
         </div>
-        <div id="countdownBox" class="countdown-box is-hidden" aria-live="polite">
+
+        <div id="countdownBox" class="countdown-box is-hidden" role="timer" aria-live="off" data-state="normal">
           <span class="countdown-icon" aria-hidden="true"></span>
           <span id="ringText" class="ring-text">--</span>
         </div>
+
+        <fieldset class="mode-switch">
+          <legend class="sr-only">Chọn chế độ</legend>
+          <div class="mode-options">
+            <span id="modeIndicator" class="mode-indicator" aria-hidden="true"></span>
+            <label class="mode-option" for="mode-2fa">
+              <input id="mode-2fa" type="radio" name="mode" value="2fa" checked />
+              <span>2FA</span>
+            </label>
+            <label class="mode-option" for="mode-higgsfield">
+              <input id="mode-higgsfield" type="radio" name="mode" value="higgsfield" />
+              <span>Higgsfield</span>
+            </label>
+            <label class="mode-option" for="mode-microsoft">
+              <input id="mode-microsoft" type="radio" name="mode" value="microsoft" />
+              <span>Microsoft</span>
+            </label>
+          </div>
+        </fieldset>
       </header>
 
-      <div class="input-row">
-        <label class="sr-only" for="rawInput">Khóa bảo mật</label>
-        <input id="rawInput" class="secret-input" type="text" placeholder="Dán khóa bảo mật" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-        <button id="submitBtn" class="submit-btn" type="button">
-          <span>Lấy mã</span>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5" /></svg>
-        </button>
-      </div>
+      <div class="workbench">
+        <div class="control-pane">
+          <div class="mode-intro">
+            <h2 class="mode-heading">
+              <span id="modeTitleLead">Xác thực</span>
+              <span id="modeTitleAccent" class="mode-heading-accent">2FA</span>
+            </h2>
+          </div>
 
-      <div id="otpSection" class="otp-section">
-        <button id="otpContainer" class="otp-container" type="button" title="Bấm để sao chép" aria-label="Sao chép mã OTP">
-          <span id="otpDigits" class="otp-digits" aria-live="polite">
-            <span class="otp-digit">-</span><span class="otp-digit">-</span><span class="otp-digit">-</span>
-            <span class="otp-digit-sep" aria-hidden="true"></span>
-            <span class="otp-digit">-</span><span class="otp-digit">-</span><span class="otp-digit">-</span>
+          <div class="input-row">
+            <label id="rawInputLabel" class="sr-only" for="rawInput">Khóa bảo mật</label>
+            <input
+              id="rawInput"
+              class="secret-input"
+              type="text"
+              maxlength="4600"
+              placeholder="Dán khóa bảo mật"
+              autocomplete="off"
+              autocapitalize="characters"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="go"
+              aria-describedby="copyHint"
+            />
+            <button id="submitBtn" class="submit-btn" type="button" aria-busy="false">
+              <span id="submitBtnText">Lấy mã</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
+            </button>
+            <button id="cancelLookupBtn" class="cancel-btn" type="button" hidden>
+              <span>Hủy</span>
+            </button>
+          </div>
+
+          <div class="status-message-wrap">
+            <svg class="status-alert-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10.3 3.9 1.8 18.4A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+              <path d="M12 9v4m0 4h.01" />
+            </svg>
+            <p id="copyHint" class="copy-hint" role="status" aria-live="polite" aria-atomic="true"></p>
+          </div>
+        </div>
+
+        <div class="stage-pane">
+          <div id="otpSection" class="otp-section">
+            <div class="otp-stage-card">
+              <div class="stage-header">
+                <span id="stageBadge" class="stage-status" data-tone="neutral">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="5" y="11" width="14" height="10" rx="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                  <span>Chờ khóa</span>
+                </span>
+                <span id="stageActionNote" class="stage-action-note"></span>
+              </div>
+
+              <button
+                id="otpContainer"
+                class="otp-container"
+                type="button"
+                aria-label="Chưa có mã OTP"
+                aria-disabled="true"
+                data-empty="true"
+              >
+                <span id="otpDigits" class="otp-digits" aria-live="polite" aria-atomic="true">
+                  <span class="otp-digit"><span class="otp-digit-value">-</span></span><span class="otp-digit"><span class="otp-digit-value">-</span></span><span class="otp-digit"><span class="otp-digit-value">-</span></span>
+                  <span class="otp-digit-sep" aria-hidden="true"></span>
+                  <span class="otp-digit"><span class="otp-digit-value">-</span></span><span class="otp-digit"><span class="otp-digit-value">-</span></span><span class="otp-digit"><span class="otp-digit-value">-</span></span>
+                </span>
+              </button>
+            </div>
+
+            <div id="inboxPanel" class="inbox-panel" aria-label="Hộp thư Microsoft" hidden></div>
+          </div>
+
+          <div class="progress-track" aria-hidden="true">
+            <div id="progressBar" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <div id="mailMeta" class="mail-meta" hidden>
+          <span id="mailSubject" class="mail-subject" hidden></span>
+          <span class="mail-meta-row">
+            <span id="mailRecipient" class="mail-recipient"></span>
+            <time id="mailReceived" class="mail-received" hidden></time>
           </span>
-        </button>
-        <p id="copyHint" class="copy-hint">Bấm vào mã để sao chép</p>
-      </div>
-
-      <div class="progress-track" aria-hidden="true">
-        <div id="progressBar" class="progress-fill"></div>
+        </div>
       </div>
 
       <div id="copyToast" class="copy-toast" role="status" aria-live="polite" aria-atomic="true">
@@ -64,6 +155,8 @@
           <strong>Đã sao chép</strong>
         </div>
       </div>
+
+      <dialog id="inboxReader" class="inbox-reader" aria-labelledby="inboxReaderSubject"></dialog>
     </section>
   </main>
 </body>

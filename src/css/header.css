@@ -1,0 +1,195 @@
+/* Header — clean, borderless, mode options pinned right with gliding spring indicator */
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem 1.35rem;
+  min-height: 4.25rem;
+  padding: 0.65rem 0;
+  animation: header-enter 440ms var(--ease-out-expo) both;
+}
+
+.brand {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.brand img {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  object-fit: contain;
+  transition: transform 320ms var(--ease-bounce);
+}
+
+.brand:hover img {
+  transform: scale(1.06);
+}
+
+.brand h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.brand h1 span {
+  margin-left: 0.26rem;
+  color: var(--accent);
+}
+
+.mode-switch {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mode-options {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.mode-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  height: 100%;
+  width: var(--indicator-w, 0px);
+  contain: layout style;
+  border-radius: 0.55rem;
+  background: var(--accent-tint);
+  box-shadow:
+    inset 0 1px 0 rgba(231, 199, 90, 0.24),
+    0 0.35rem 1.15rem rgba(231, 199, 90, 0.08);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(var(--indicator-x, 0px), 0, 0);
+  transition:
+    transform 340ms var(--ease-spring),
+    width 340ms var(--ease-spring),
+    opacity 200ms var(--ease-out-expo);
+}
+
+.mode-indicator[data-ready="true"] {
+  opacity: 1;
+}
+
+.mode-indicator[data-instant="true"],
+.progress-fill.is-resetting {
+  transition: none;
+}
+
+.mode-option {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0.55rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 220ms var(--ease-out-expo),
+    background-color 220ms var(--ease-out-expo),
+    transform 150ms var(--ease-spring);
+}
+
+.mode-option:hover {
+  color: var(--ink);
+  background: rgba(244, 240, 232, 0.045);
+}
+
+.mode-option:active {
+  transform: scale(0.97);
+}
+
+.mode-option:has(input:checked) {
+  color: var(--accent);
+}
+
+.mode-option:has(input:checked):hover {
+  background: transparent;
+}
+
+.mode-options:not(:has(.mode-indicator[data-ready="true"])) .mode-option:has(input:checked) {
+  background: var(--accent-tint);
+}
+
+.mode-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.countdown-box {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 5.5rem;
+  color: var(--accent);
+  white-space: nowrap;
+  transition:
+    opacity 240ms var(--ease-out-expo),
+    visibility 240ms var(--ease-out-expo),
+    transform 280ms var(--ease-spring),
+    color 220ms var(--ease-out-expo);
+}
+
+.countdown-box.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0.4rem, 0, 0);
+}
+
+.countdown-box[data-state="warning"],
+.stage-status[data-tone="warning"],
+.state-warning .otp-digit {
+  color: var(--warning);
+}
+
+.countdown-box[data-state="danger"],
+.stage-status[data-tone="danger"],
+.state-danger .otp-digit {
+  color: var(--danger);
+}
+
+.countdown-icon {
+  width: 0.44rem;
+  height: 0.44rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0.65rem currentColor;
+}
+
+.ring-text {
+  font: 600 0.84rem/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown-box.tick .countdown-icon {
+  animation: time-pulse 260ms var(--ease-out-expo);
+}

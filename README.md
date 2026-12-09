@@ -18,12 +18,6 @@
 
 ```bash
 npm install
-npx vercel dev
-```
-
-Chỉ chạy frontend:
-
-```bash
 npm run dev:frontend
 ```
 

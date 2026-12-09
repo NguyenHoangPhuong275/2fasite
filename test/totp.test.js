@@ -90,10 +90,13 @@ test("accepts supported input formats without changing the secret", () => {
   const timestamp = 1784652243321;
   const expected = generateReference(secret, timestamp);
   const grouped = secret.match(/.{1,4}/g).join("-");
+  const spaced = secret.match(/.{1,4}/g).join(" ");
   const inputs = [
     secret,
     secret.toLowerCase(),
     grouped,
+    ` ${spaced.toLowerCase()} `,
+    `user@example.com|pass|${spaced.toLowerCase()}`,
     `secret: ${secret}`,
     `account|secret=${secret}`,
   ];
@@ -103,7 +106,33 @@ test("accepts supported input formats without changing the secret", () => {
 });
 
 test("rejects invalid and ambiguous input", () => {
+  assert.equal(parseInputToTotp(""), null);
   assert.throws(() => parseInputToTotp("%%%%"));
+  assert.throws(() => parseInputToTotp("A"), /Invalid Base32/);
   assert.throws(() => parseInputToTotp("ABCD1EFG"), /Ambiguous secret/);
   assert.throws(() => parseInputToTotp("otpauth://hotp/Test?secret=JBSWY3DPEHPK3PXP"), /not a TOTP/i);
+  assert.throws(
+    () => parseInputToTotp("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256"),
+    /Unsupported algorithm/,
+  );
+  assert.throws(
+    () => parseInputToTotp("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&digits=0"),
+    /Invalid TOTP digits/,
+  );
+  assert.throws(
+    () => parseInputToTotp("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&period=0"),
+    /Invalid TOTP period/,
+  );
+});
+
+test("handles >64-byte secrets matching RFC 2104 key hashing", () => {
+  const longBytes = Buffer.alloc(80);
+  for (let i = 0; i < longBytes.length; i += 1) {
+    longBytes[i] = (i * 13 + 7) & 0xff;
+  }
+  const secret = encodeReference(longBytes);
+  const totp = parseInputToTotp(secret);
+  for (const timestamp of [59_000, 1_234_567_890_000, 1_784_652_243_321]) {
+    assert.equal(totp.generate({ timestamp }), generateReference(secret, timestamp));
+  }
 });

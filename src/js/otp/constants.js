@@ -6,9 +6,68 @@ export const COPY_NOTIFICATION_DURATION_MS = 800;
 
 export const OTP_EMPTY_CODE = "------";
 export const OTP_DEFAULT_PERIOD_SECONDS = 30;
-export const OTP_CLOCK_SYNC_ERROR_TEXT = "Không thể đồng bộ giờ chuẩn. Kiểm tra mạng hoặc đồng bộ lại giờ hệ thống.";
+export const OTP_CLOCK_SYNC_ERROR_TEXT = "Không đồng bộ được giờ chuẩn.";
 
 export const OTP_COPY_HINT_TEXT = "Bấm vào mã để sao chép";
-export const OTP_INPUT_PLACEHOLDER_TEXT = "Dán khóa bảo mật";
-export const OTP_INVALID_SECRET_TEXT = "Chuỗi không hợp lệ hoặc mơ hồ";
+export const OTP_INVALID_SECRET_TEXT = "Khóa không hợp lệ";
 export const OTP_REMAINING_PREFIX = "Còn";
+
+export const MODE_2FA = "2fa";
+export const MODE_HIGGSFIELD = "higgsfield";
+export const MODE_MICROSOFT = "microsoft";
+
+export const MAIL_API_ENDPOINT = "/api/otp/latest";
+export const MAIL_PREVIEW_ENDPOINT = "/api/otp/preview";
+export const DEFAULT_OUTLOOK_CLIENT_ID = "9e5f94bc-e8a4-4e73-b8be-63364c29d753";
+
+export const LOOKUP_WAIT_MS = 120_000;
+export const FAST_POLL_MS = 550;
+export const MID_POLL_MS = 750;
+export const POLL_INTERVAL_MS = 1000;
+
+export const DESKTOP_SPLIT_MEDIA_QUERY = "(min-width: 1080px)";
+
+export const MODE_CONFIG = Object.freeze({
+  [MODE_2FA]: Object.freeze({
+    titleLead: "Xác thực",
+    titleAccent: "2FA",
+    label: "Khóa bảo mật",
+    placeholder: "Dán khóa bảo mật",
+    button: "Lấy mã",
+    loadingButton: "Lấy mã",
+    idleHint: "",
+    stageIdleBadge: "Chờ khóa",
+    stageActiveBadge: "Cục bộ",
+    stageIdleNote: "",
+    stageActiveNote: OTP_COPY_HINT_TEXT,
+    autocapitalize: "characters",
+  }),
+  [MODE_HIGGSFIELD]: Object.freeze({
+    titleLead: "OTP",
+    titleAccent: "Higgsfield",
+    label: "Email nhận mã",
+    placeholder: "Email hoặc email|pass|token|client_id",
+    button: "Tìm mã",
+    loadingButton: "Đang tìm",
+    idleHint: "",
+    stageIdleBadge: "Chờ tra cứu",
+    stageActiveBadge: "Đã nhận",
+    stageIdleNote: "",
+    stageActiveNote: OTP_COPY_HINT_TEXT,
+    autocapitalize: "none",
+  }),
+  [MODE_MICROSOFT]: Object.freeze({
+    titleLead: "Hộp thư",
+    titleAccent: "Microsoft",
+    label: "Tài khoản Microsoft",
+    placeholder: "Email hoặc email|pass|token|client_id",
+    button: "Đọc thư",
+    loadingButton: "Đang tải",
+    idleHint: "Chưa có thư.",
+    stageIdleBadge: "",
+    stageActiveBadge: "",
+    stageIdleNote: "",
+    stageActiveNote: "",
+    autocapitalize: "none",
+  }),
+});

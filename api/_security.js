@@ -47,14 +47,40 @@ export function ensureTrustedBrowserRequest(req, res) {
   const secFetchSite = getHeader(req, "sec-fetch-site").toLowerCase();
 
   if (secFetchSite && !["same-origin", "same-site", "none"].includes(secFetchSite)) {
-    res.status(403).json({ error: "Forbidden origin" });
+    res.status(403).json({
+      error: "Forbidden origin",
+      detail: "Chỉ truy cập từ giao diện cùng địa chỉ.",
+    });
     return false;
   }
 
-  if ((origin && isTrustedUrl(origin, req)) || (referer && isTrustedUrl(referer, req))) {
+  if (origin && !isTrustedUrl(origin, req)) {
+    res.status(403).json({
+      error: "Forbidden origin",
+      detail: "Chỉ truy cập từ giao diện cùng địa chỉ.",
+    });
+    return false;
+  }
+
+  if (referer && !isTrustedUrl(referer, req)) {
+    res.status(403).json({
+      error: "Forbidden origin",
+      detail: "Chỉ truy cập từ giao diện cùng địa chỉ.",
+    });
+    return false;
+  }
+
+  if (
+    (origin && isTrustedUrl(origin, req))
+    || (referer && isTrustedUrl(referer, req))
+    || secFetchSite === "same-origin"
+  ) {
     return true;
   }
 
-  res.status(403).json({ error: "Forbidden origin" });
+  res.status(403).json({
+    error: "Forbidden origin",
+    detail: "Chỉ truy cập từ giao diện cùng địa chỉ.",
+  });
   return false;
 }

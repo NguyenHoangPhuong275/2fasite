@@ -4,6 +4,17 @@ const BASE32_LOOKUP = new Map(
 );
 const SHA1_BLOCK_SIZE = 64;
 const MAX_SAFE_OTP_DIGITS = 10;
+const NORMALIZE_SECRET_RE = /[\s-]+/g;
+const VALID_BASE32_RE = /^[A-Z2-7]+=*$/;
+const TRAILING_PADDING_RE = /=+$/;
+const AMBIGUOUS_DIGIT_RE = /[01]/;
+const LABELED_SECRET_RE = /(?:^|[?&\s|;,])secret\s*[:=]\s*([A-Za-z0-9=\s-]+)/gi;
+const SECRET_PREFIX_RE = /^.*?secret\s*[:=]\s*/i;
+const FIELD_SPLIT_RE = /[|;,\r\n]+/;
+const TOKEN_SPLIT_RE = /[^A-Za-z0-9=-]+/;
+const OTPAUTH_PREFIX_RE = /^otpauth:\/\//i;
+const OTPAUTH_PROTOCOL_RE = /^otpauth:$/i;
+const OTPAUTH_TOTP_HOST_RE = /^totp$/i;
 
 function getOtpAuth() {
   return globalThis.OTPAuth || null;
@@ -11,38 +22,25 @@ function getOtpAuth() {
 
 function normalizeSecret(value) {
   return value
-    .replace(/[\s-]+/g, "")
+    .replace(NORMALIZE_SECRET_RE, "")
     .toUpperCase();
 }
 
 function isValidBase32(value) {
-  return /^[A-Z2-7]+=*$/.test(value);
+  return VALID_BASE32_RE.test(value);
 }
 
 function leftRotate(value, shift) {
   return ((value << shift) | (value >>> (32 - shift))) >>> 0;
 }
 
-function concatBytes(...arrays) {
-  const totalLength = arrays.reduce((sum, array) => sum + array.length, 0);
-  const merged = new Uint8Array(totalLength);
-  let offset = 0;
-
-  for (const array of arrays) {
-    merged.set(array, offset);
-    offset += array.length;
-  }
-
-  return merged;
-}
-
 function decodeBase32(base32Secret) {
-  const compact = normalizeSecret(base32Secret).replace(/=+$/g, "");
+  const compact = normalizeSecret(base32Secret).replace(TRAILING_PADDING_RE, "");
   if (!compact || !isValidBase32(compact)) {
     throw new Error("Invalid Base32 secret.");
   }
   const lengthMod = compact.length % 8;
-  if (![0, 2, 4, 5, 7].includes(lengthMod)) {
+  if (lengthMod === 1 || lengthMod === 3 || lengthMod === 6) {
     throw new Error("Invalid Base32 secret.");
   }
 
@@ -98,11 +96,11 @@ function collectRawSecretCandidates(raw) {
     candidates.push(normalized);
   };
 
-  const labeledMatches = input.match(/(?:^|[?&\s|;,])secret\s*[:=]\s*([A-Za-z0-9=\s-]+)/gi) || [];
+  const labeledMatches = input.match(LABELED_SECRET_RE) || [];
   for (const match of labeledMatches) {
-    const value = match.replace(/^(?:.*?secret\s*[:=]\s*)/i, "");
+    const value = match.replace(SECRET_PREFIX_RE, "");
     const tokens = value
-      .split(/[^A-Za-z0-9=-]+/)
+      .split(TOKEN_SPLIT_RE)
       .map((token) => token.trim())
       .filter(Boolean);
 
@@ -111,8 +109,12 @@ function collectRawSecretCandidates(raw) {
     }
   }
 
+  for (const field of input.split(FIELD_SPLIT_RE)) {
+    push(field);
+  }
+
   const splitTokens = input
-    .split(/[^A-Za-z0-9=-]+/)
+    .split(TOKEN_SPLIT_RE)
     .map((token) => token.trim())
     .filter(Boolean);
 
@@ -140,7 +142,7 @@ function bytesEqual(left, right) {
 }
 
 function ensureNotAmbiguousCandidate(candidate) {
-  if (!/[01]/.test(candidate)) {
+  if (!AMBIGUOUS_DIGIT_RE.test(candidate)) {
     return;
   }
 
@@ -175,18 +177,15 @@ function ensureNotAmbiguousCandidate(candidate) {
 
 function sha1(messageBytes) {
   const message = messageBytes instanceof Uint8Array ? messageBytes : Uint8Array.from(messageBytes);
-  const bitLength = BigInt(message.length * 8);
-
-  const withOne = new Uint8Array(message.length + 1);
-  withOne.set(message, 0);
-  withOne[message.length] = 0x80;
-
-  const paddingLength = (64 - ((withOne.length + 8) % 64)) % 64;
-  const padded = new Uint8Array(withOne.length + paddingLength + 8);
-  padded.set(withOne, 0);
+  const messageLength = message.length;
+  const bitLength = BigInt(messageLength) * 8n;
+  const paddedLength = Math.ceil((messageLength + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLength);
+  padded.set(message, 0);
+  padded[messageLength] = 0x80;
 
   for (let i = 0; i < 8; i += 1) {
-    padded[padded.length - 1 - i] = Number((bitLength >> BigInt(i * 8)) & 0xffn);
+    padded[paddedLength - 1 - i] = Number((bitLength >> BigInt(i * 8)) & 0xffn);
   }
 
   let h0 = 0x67452301;
@@ -197,7 +196,7 @@ function sha1(messageBytes) {
 
   const words = new Uint32Array(80);
 
-  for (let offset = 0; offset < padded.length; offset += 64) {
+  for (let offset = 0; offset < paddedLength; offset += 64) {
     for (let i = 0; i < 16; i += 1) {
       const index = offset + i * 4;
       words[i] = (
@@ -255,39 +254,41 @@ function sha1(messageBytes) {
   }
 
   const digest = new Uint8Array(20);
-  const outputWords = [h0, h1, h2, h3, h4];
-
-  for (let i = 0; i < outputWords.length; i += 1) {
-    const word = outputWords[i];
-    const index = i * 4;
-    digest[index] = (word >>> 24) & 0xff;
-    digest[index + 1] = (word >>> 16) & 0xff;
-    digest[index + 2] = (word >>> 8) & 0xff;
-    digest[index + 3] = word & 0xff;
-  }
+  const view = new DataView(digest.buffer);
+  view.setUint32(0, h0, false);
+  view.setUint32(4, h1, false);
+  view.setUint32(8, h2, false);
+  view.setUint32(12, h3, false);
+  view.setUint32(16, h4, false);
 
   return digest;
 }
 
-function hmacSha1(keyBytes, messageBytes) {
-  let key = keyBytes;
-  if (key.length > SHA1_BLOCK_SIZE) {
-    key = sha1(key);
-  }
-
-  const block = new Uint8Array(SHA1_BLOCK_SIZE);
-  block.set(key, 0);
-
+function createHmacSha1Pads(keyBytes) {
+  const key = keyBytes.length > SHA1_BLOCK_SIZE ? sha1(keyBytes) : keyBytes;
   const innerPad = new Uint8Array(SHA1_BLOCK_SIZE);
   const outerPad = new Uint8Array(SHA1_BLOCK_SIZE);
 
   for (let i = 0; i < SHA1_BLOCK_SIZE; i += 1) {
-    innerPad[i] = block[i] ^ 0x36;
-    outerPad[i] = block[i] ^ 0x5c;
+    const byte = i < key.length ? key[i] : 0;
+    innerPad[i] = byte ^ 0x36;
+    outerPad[i] = byte ^ 0x5c;
   }
 
-  const innerHash = sha1(concatBytes(innerPad, messageBytes));
-  return sha1(concatBytes(outerPad, innerHash));
+  return { innerPad, outerPad };
+}
+
+function hmacSha1WithPads({ innerPad, outerPad }, messageBytes) {
+  const innerInput = new Uint8Array(SHA1_BLOCK_SIZE + messageBytes.length);
+  innerInput.set(innerPad, 0);
+  innerInput.set(messageBytes, SHA1_BLOCK_SIZE);
+
+  const innerHash = sha1(innerInput);
+  const outerInput = new Uint8Array(SHA1_BLOCK_SIZE + innerHash.length);
+  outerInput.set(outerPad, 0);
+  outerInput.set(innerHash, SHA1_BLOCK_SIZE);
+
+  return sha1(outerInput);
 }
 
 function counterToBytes(counter) {
@@ -302,8 +303,8 @@ function counterToBytes(counter) {
   return output;
 }
 
-function generateHotp(secretBytes, counter, digits) {
-  const hash = hmacSha1(secretBytes, counterToBytes(counter));
+function generateHotp(hmacPads, counter, digits) {
+  const hash = hmacSha1WithPads(hmacPads, counterToBytes(counter));
   const offset = hash[hash.length - 1] & 0x0f;
   const binary = (
     ((hash[offset] & 0x7f) << 24)
@@ -327,7 +328,7 @@ class FallbackTotp {
       throw new Error("Invalid TOTP period.");
     }
 
-    this.secretBytes = secretBytes;
+    this.hmacPads = createHmacSha1Pads(secretBytes);
     this.digits = digits;
     this.period = period;
   }
@@ -338,7 +339,7 @@ class FallbackTotp {
       throw new Error("Invalid TOTP timestamp.");
     }
     const counter = Math.floor(now / (this.period * 1000));
-    return generateHotp(this.secretBytes, counter, this.digits);
+    return generateHotp(this.hmacPads, counter, this.digits);
   }
 }
 
@@ -351,7 +352,7 @@ function parseOtpauthUriWithFallback(raw) {
     throw new Error("Invalid otpauth URI.");
   }
 
-  if (!/^otpauth:$/i.test(parsedUrl.protocol) || !/^totp$/i.test(parsedUrl.hostname)) {
+  if (!OTPAUTH_PROTOCOL_RE.test(parsedUrl.protocol) || !OTPAUTH_TOTP_HOST_RE.test(parsedUrl.hostname)) {
     throw new Error("URI is not a TOTP.");
   }
 
@@ -380,7 +381,7 @@ export function parseInputToTotp(raw) {
 
   const OTPAuth = getOtpAuth();
 
-  if (/^otpauth:\/\//i.test(raw)) {
+  if (OTPAUTH_PREFIX_RE.test(raw)) {
     if (OTPAuth) {
       const parsed = OTPAuth.URI.parse(raw);
       if (!(parsed instanceof OTPAuth.TOTP)) {

@@ -66,3 +66,54 @@ test("deduplicates concurrent synchronization requests", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("ensureFresh reuses fresh sync and resyncs after max age", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let now = 10_000;
+  let calls = 0;
+  Date.now = () => now;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({ serverTime: now + 250 }),
+    };
+  };
+
+  try {
+    const clock = createClockSync();
+    assert.equal(await clock.ensureFresh(), true);
+    assert.equal(calls, 1);
+
+    now += 60_000;
+    assert.equal(await clock.ensureFresh(), true);
+    assert.equal(calls, 1);
+
+    now += 5 * 60 * 1000;
+    assert.equal(await clock.ensureFresh(), true);
+    assert.equal(calls, 2);
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("rejects implausible server clock offset beyond 12 hours", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  Date.now = () => 1_700_000_000_000;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ serverTime: 1_700_000_000_000 + (13 * 60 * 60 * 1000) }),
+  });
+
+  try {
+    const clock = createClockSync();
+    assert.equal(await clock.syncClock(), false);
+    assert.equal(clock.hasAuthoritativeTime(), false);
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
+  }
+});
