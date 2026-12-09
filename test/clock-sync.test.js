@@ -117,3 +117,28 @@ test("rejects implausible server clock offset beyond 12 hours", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("falls back to HTTP Date header when static host returns HTML for /api/time", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const pcNow = 1_796_839_000_000;
+  const serverUtcSecMs = pcNow + 5000;
+  Date.now = () => pcNow;
+  globalThis.fetch = async () => new Response("<!doctype html><html></html>", {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      Date: new Date(serverUtcSecMs).toUTCString(),
+    },
+  });
+
+  try {
+    const clock = createClockSync();
+    assert.equal(await clock.syncClock(), true);
+    assert.equal(clock.hasAuthoritativeTime(), true);
+    assert.equal(clock.getSyncedNow(), serverUtcSecMs + 500);
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
+  }
+});

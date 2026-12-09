@@ -21,6 +21,15 @@ export function createClockSync() {
     return true;
   }
 
+  function offsetFromDateHeader(response, midpoint) {
+    const dateHeader = response?.headers?.get?.("date");
+    const utcSecMs = dateHeader ? Date.parse(dateHeader) : NaN;
+    if (!Number.isFinite(utcSecMs)) {
+      return null;
+    }
+    return (utcSecMs + 500) - midpoint;
+  }
+
   async function fetchServerTime() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), CLOCK_TIMEOUT_MS);
@@ -33,18 +42,35 @@ export function createClockSync() {
         signal: controller.signal,
       });
       const completedAt = Date.now();
+      const midpoint = (startedAt + completedAt) / 2;
+      const contentType = response?.headers?.get?.("content-type")?.toLowerCase() ?? "";
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      if (response.ok && (!contentType || contentType.includes("json"))) {
+        try {
+          const payload = await response.json();
+          const serverTime = Number(payload?.serverTime);
+          if (Number.isFinite(serverTime)) {
+            return serverTime - midpoint;
+          }
+          throw new Error("Invalid time payload");
+        } catch (error) {
+          const dateOffset = error instanceof SyntaxError ? offsetFromDateHeader(response, midpoint) : null;
+          if (dateOffset !== null) {
+            return dateOffset;
+          }
+          throw error;
+        }
       }
 
-      const payload = await response.json();
-      const serverTime = Number(payload?.serverTime);
-      if (!Number.isFinite(serverTime)) {
-        throw new Error("Invalid time payload");
+      response?.body?.cancel?.().catch?.(() => {});
+      if (response.ok || response.status === 404 || response.status === 405) {
+        const dateOffset = offsetFromDateHeader(response, midpoint);
+        if (dateOffset !== null) {
+          return dateOffset;
+        }
       }
 
-      return serverTime - ((startedAt + completedAt) / 2);
+      throw new Error(`HTTP ${response.status}`);
     } finally {
       clearTimeout(timeoutId);
     }

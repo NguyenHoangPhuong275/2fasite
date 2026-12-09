@@ -21,8 +21,21 @@ npm install
 npm run dev:frontend
 ```
 
-Build production:
+Build và chạy production trên VPS:
 
 ```bash
+npm ci
 npm run build
+npm start
+```
+
+Mặc định `server.js` lắng nghe ở `127.0.0.1:3000` (tùy chỉnh qua `HOST`, `PORT` trong `.env` hoặc biến môi trường) và phục vụ cả `dist/` lẫn `/api/*`. Nếu đứng sau Nginx, cấu hình proxy `/api/` về Node (truyền `Host` và `X-Forwarded-Host`):
+
+```nginx
+location /api/ {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Host $host;
+}
 ```

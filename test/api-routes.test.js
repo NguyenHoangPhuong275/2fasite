@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import * as config from "../api/_mail/config.js";
@@ -8,6 +11,7 @@ import * as workerMail from "../api/_mail/worker-mail.js";
 import latestHandler from "../api/otp/latest.js";
 import previewHandler from "../api/otp/preview.js";
 import timeHandler, { parseSntpOffset, resolveNetworkOffset } from "../api/time.js";
+import { createAppServer } from "../server.js";
 
 function createMockRes() {
   const headers = new Map();
@@ -220,4 +224,64 @@ test("SNTP offset parser and network fallback compute accurate UTC offsets and r
     fetchFn: async () => { throw new TypeError("offline"); },
   });
   assert.equal(offline, null);
+});
+
+test("createAppServer serves /api/* JSON, static dist/ with security headers, and blocks traversal/unknown API fallback", async () => {
+  const tmpDist = await fs.mkdtemp(path.join(os.tmpdir(), "2fasite-dist-"));
+  await fs.mkdir(path.join(tmpDist, "assets"), { recursive: true });
+  await fs.writeFile(path.join(tmpDist, "index.html"), "<!doctype html><title>DOVIE</title>");
+  await fs.writeFile(path.join(tmpDist, "assets", "app.js"), "console.log('ok');");
+
+  const server = createAppServer({ distDir: tmpDist });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const indexRes = await fetch(`${baseUrl}/`);
+    assert.equal(indexRes.status, 200);
+    assert.ok(indexRes.headers.get("content-type").includes("text/html"));
+    assert.ok(indexRes.headers.get("content-security-policy").includes("default-src 'self'"));
+    assert.equal(indexRes.headers.get("x-frame-options"), "DENY");
+    assert.equal(indexRes.headers.get("x-content-type-options"), "nosniff");
+    assert.ok((await indexRes.text()).includes("DOVIE"));
+
+    const assetRes = await fetch(`${baseUrl}/assets/app.js`);
+    assert.equal(assetRes.status, 200);
+    assert.ok(assetRes.headers.get("content-type").includes("javascript"));
+    assert.ok(assetRes.headers.get("cache-control").includes("immutable"));
+    assert.equal(await assetRes.text(), "console.log('ok');");
+
+    const timeRes = await fetch(`${baseUrl}/api/time`, {
+      headers: { Origin: baseUrl, Referer: `${baseUrl}/` },
+    });
+    assert.equal(timeRes.status, 200);
+    assert.ok(timeRes.headers.get("content-type").includes("application/json"));
+    const timeBody = await timeRes.json();
+    assert.equal(typeof timeBody.serverTime, "number");
+
+    const unknownApi = await fetch(`${baseUrl}/api/does-not-exist`);
+    assert.equal(unknownApi.status, 404);
+    assert.ok(unknownApi.headers.get("content-type").includes("application/json"));
+    assert.equal((await unknownApi.json()).code, "not_found");
+
+    const badMethod = await fetch(`${baseUrl}/`, { method: "POST" });
+    assert.equal(badMethod.status, 405);
+
+    const traversalStatus = await new Promise((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port, path: "/%2e%2e/package.json", method: "GET" }, (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(traversalStatus, 403);
+
+    const missingFile = await fetch(`${baseUrl}/package.json`);
+    assert.equal(missingFile.status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(tmpDist, { recursive: true, force: true });
+  }
 });
