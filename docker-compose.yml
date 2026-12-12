@@ -1,0 +1,8 @@
+services:
+  2fasite:
+    build: .
+    container_name: 2fasite
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3000:3000"
