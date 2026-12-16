@@ -512,6 +512,11 @@
   transition: transform 150ms var(--ease-spring);
 }
 
+.otp-digits[data-length="7"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 0.5rem repeat(4, minmax(0, 1fr));
+  gap: clamp(0.35rem, 1vw, 0.7rem);
+}
+
 .otp-digits[data-length="8"] {
   grid-template-columns: repeat(4, minmax(0, 1fr)) 0.45rem repeat(4, minmax(0, 1fr));
   gap: clamp(0.3rem, 0.9vw, 0.6rem);
@@ -544,6 +549,10 @@
   transform-origin: center;
   pointer-events: none;
   transition: opacity 260ms var(--ease-out-expo), transform 260ms var(--ease-out-expo);
+}
+
+.otp-digits[data-length="7"] .otp-digit {
+  font-size: clamp(1.85rem, 3.6vw, 3.45rem);
 }
 
 .otp-digits[data-length="8"] .otp-digit {

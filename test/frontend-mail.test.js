@@ -141,7 +141,7 @@ function createMockDom() {
     submitBtn: createMockElement("button"),
     submitBtnText: createMockElement("span"),
     modeIndicator: createMockElement("span"),
-    modeInputs: ["2fa", "higgsfield", "microsoft"].map((val) => Object.assign(createMockElement("input"), { value: val })),
+    modeInputs: ["2fa", "higgsfield", "muse", "microsoft"].map((val) => Object.assign(createMockElement("input"), { value: val })),
   };
 }
 
@@ -267,6 +267,8 @@ test("index.html provides every DOM id required by dom.js, wraps status alerts, 
   for (const id of ids) {
     assert.ok(html.includes(`id="${id}"`), `Expected index.html to contain id="${id}"`);
   }
+  assert.ok(html.includes('id="mode-muse"'));
+  assert.ok(html.includes('value="muse"'));
   assert.ok(html.includes('class="status-message-wrap"'));
   assert.ok(html.includes('class="status-alert-icon"'));
   assert.equal(html.includes('id="clearInputBtn"'), false);
@@ -293,7 +295,7 @@ test("createOtpView switches modes, manages cancel/stale/warning/danger states w
     const dom = createMockDom();
     const view = createOtpView(dom);
 
-    for (const mode of ["2fa", "higgsfield", "microsoft"]) {
+    for (const mode of ["2fa", "higgsfield", "muse", "microsoft"]) {
       view.setModeView(mode);
       view.setIdleView(mode);
       assert.equal(dom.otpTool.dataset.mode, mode);
@@ -301,6 +303,19 @@ test("createOtpView switches modes, manages cancel/stale/warning/danger states w
     }
     assert.equal(dom.otpContainer.hidden, true);
     assert.equal(dom.inboxPanel.hidden, false);
+
+    // Muse mode renders OTP stage card, hides inbox panel, and supports loading/cancel/stale states
+    view.setModeView("muse");
+    view.setIdleView("muse");
+    assert.equal(dom.modeTitleLead.textContent, "OTP");
+    assert.equal(dom.modeTitleAccent.textContent, "Muse");
+    assert.equal(dom.otpContainer.hidden, false);
+    assert.equal(dom.inboxPanel.hidden, true);
+    view.setLoadingState(true, "muse");
+    assert.equal(dom.cancelLookupBtn.hidden, false);
+    assert.equal(dom.stageBadge.dataset.tone, "polling");
+    view.setLoadingState(false, "muse");
+    assert.equal(dom.cancelLookupBtn.hidden, true);
 
     // 2FA digits, single click-to-copy surface, and non-color warning/danger states
     view.setModeView("2fa");
@@ -315,6 +330,15 @@ test("createOtpView switches modes, manages cancel/stale/warning/danger states w
     assert.equal(dom.otpContainer.dataset.empty, "false");
     assert.equal(dom.otpContainer.getAttribute("aria-label"), "Sao chép mã OTP 482 910");
     assert.equal(dom.stageActionNote.textContent, "Bấm vào mã để sao chép");
+
+    // 7-digit and 8-digit OTP rendering + aria formatting stay consistent
+    view.renderDigits("7392018");
+    assert.equal(dom.otpDigits.dataset.length, "7");
+    assert.equal(dom.otpContainer.getAttribute("aria-label"), "Sao chép mã OTP 739 2018");
+    view.renderDigits("44560072");
+    assert.equal(dom.otpDigits.dataset.length, "8");
+    assert.equal(dom.otpContainer.getAttribute("aria-label"), "Sao chép mã OTP 4456 0072");
+    view.renderDigits("482910");
 
     view.setOtpStateClass(15);
     assert.equal(dom.countdownBox.dataset.state, "normal");
@@ -650,7 +674,8 @@ test("createOtpView throttles pointermove spotlight with rAF + cached rect and s
     const labels = [
       { offsetLeft: 0, offsetWidth: 60 },
       { offsetLeft: 64, offsetWidth: 100 },
-      { offsetLeft: 168, offsetWidth: 96 },
+      { offsetLeft: 168, offsetWidth: 68 },
+      { offsetLeft: 240, offsetWidth: 96 },
     ];
     dom.modeInputs.forEach((input, idx) => {
       input.parentElement = labels[idx];
@@ -795,9 +820,57 @@ test("createOtpView avoids double-mounting detail pane iframe when resizing from
     assert.equal(replaceCalls, 1);
     const detailFrame = findAll(detailPane, (el) => el.tagName === "IFRAME")[0];
     assert.ok(detailFrame);
-    assert.ok(detailFrame.src.includes("message_id=m1"));
+    assert.equal(detailFrame.src.includes("message_id=m1"), true);
   } finally {
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
   }
+});
+
+test("runMailLookup sends mode=muse on GET and POST, polls until found, and returns 6-digit OTP", async () => {
+  const bare = parseLookupInput("reader@kenjaku.online");
+  const getCalls = [];
+  let attempt = 0;
+
+  const getOutcome = await runMailLookup({
+    parsed: bare,
+    mode: "muse",
+    signal: new AbortController().signal,
+    waitFn: async () => {},
+    fetchFn: async (url, init) => {
+      getCalls.push({ url, init });
+      attempt += 1;
+      if (attempt === 1) {
+        return { ok: true, json: async () => ({ found: false, target: bare.email }) };
+      }
+      return { ok: true, json: async () => ({ found: true, target: bare.email, otp: "384920", receivedAt: 1792700000 }) };
+    },
+  });
+  assert.equal(getOutcome.status, "success");
+  assert.equal(getOutcome.data.otp, "384920");
+  assert.equal(getCalls.length, 2);
+  assert.equal(getCalls[0].url, "/api/otp/latest?target=reader%40kenjaku.online&mode=muse");
+
+  const pipe = "reader@outlook.com|pass|M.C549_TOKEN|9e5f94bc-e8a4-4e73-b8be-63364c29d753";
+  const parsedPipe = parseLookupInput(pipe);
+  const postCalls = [];
+  const postOutcome = await runMailLookup({
+    parsed: parsedPipe,
+    mode: "muse",
+    signal: new AbortController().signal,
+    fetchFn: async (url, init) => {
+      postCalls.push({ url, init });
+      return { ok: true, json: async () => ({ found: true, target: parsedPipe.email, otp: "44560072", receivedAt: 1792700000 }) };
+    },
+  });
+  assert.equal(postOutcome.status, "success");
+  assert.equal(postOutcome.data.otp, "44560072");
+  assert.equal(postCalls.length, 1);
+  assert.equal(postCalls[0].url, "/api/otp/latest");
+  assert.equal(postCalls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(postCalls[0].init.body), {
+    target: pipe,
+    mode: "muse",
+    summary_only: false,
+  });
 });

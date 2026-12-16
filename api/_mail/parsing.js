@@ -1,11 +1,43 @@
 const OTP_PATTERN = /(?<!\d)\d{6}(?!\d)/;
-const OTP_PATTERN_GLOBAL = /(?<!\d)\d{6}(?!\d)/g;
+const OTP_PATTERN_GLOBAL = new RegExp(OTP_PATTERN.source, "g");
+const EXTENDED_OTP_PATTERN_GLOBAL = /(?<!\d)\d{6,8}(?!\d)/g;
 const CONTEXT_OTP = /(?:verification|security|one[- ]?time|otp|code|mã)[^\d]{0,40}(\d{6})(?!\d)/i;
-const CONTEXT_OTP_GLOBAL = /(?:verification|security|one[- ]?time|otp|code|mã)[^\d]{0,40}(\d{6})(?!\d)/gi;
-const SUBJECT_OTP_DIRECT = /^\s*(\d{6})\s+is your (?:verification|security|sign[- ]?in|log[- ]?in|one[- ]?time) code\b/i;
+const CONTEXT_OTP_GLOBAL = new RegExp(CONTEXT_OTP.source, "gi");
+const INBOX_CONTEXT_OTP = /(?:verification|security|single[- ]?use|one[- ]?time|otp|passcode|code|mã(?:\s+bảo\s+mật|\s+xác\s+(?:nhận|minh|thực))?)[^\d]{0,40}(?<!\w)([0-9]{6,8})(?!\w)/i;
+const INBOX_CONTEXT_OTP_GLOBAL = new RegExp(INBOX_CONTEXT_OTP.source, "gi");
+const SUBJECT_OTP_PATTERNS = Object.freeze([
+  /^\s*(\d{6,8})\s+is your (?:[\w.-]+\s+)?(?:verification|security|sign[- ]?in|log[- ]?in|one[- ]?time) code\b/i,
+  /^\s*use code (\d{6,8})\s+to (?:log[- ]?in|sign[- ]?in|verify)\b/i,
+]);
 const SIX_DIGITS_GLOBAL = /(?<![\w])([0-9]{6})(?![\w])/g;
-const INBOX_CONTEXT_OTP_GLOBAL = /(?:verification|security|single[- ]?use|one[- ]?time|otp|passcode|code|mã(?:\s+bảo\s+mật|\s+xác\s+(?:nhận|minh|thực))?)[^\d]{0,40}(?<!\w)([0-9]{6,8})(?!\w)/gi;
-export const AUTH_SUBJECT = /code|verification|security|sign[ -]?in|log[ -]?in|mã|xác (?:nhận|thực)/i;
+export const AUTH_SUBJECT = /code|verif(?:y|ication)|confirm(?:ation)?|password\s+reset|security|sign[ -]?in|log[ -]?in|mã|xác (?:nhận|thực)/i;
+
+export const OTP_PROVIDERS = Object.freeze({
+  higgsfield: Object.freeze({
+    id: "higgsfield",
+    domains: Object.freeze(["higgsfield.ai"]),
+    imapSearchFroms: Object.freeze(["higgsfield"]),
+    allowExtendedDigits: false,
+  }),
+  muse: Object.freeze({
+    id: "muse",
+    domains: Object.freeze(["muse.ai", "meta.com"]),
+    imapSearchFroms: Object.freeze(["muse", "meta"]),
+    allowExtendedDigits: true,
+  }),
+});
+
+export function resolveOtpProvider(provider = "higgsfield") {
+  if (provider && typeof provider === "object" && OTP_PROVIDERS[provider.id] === provider) {
+    return provider;
+  }
+  const key = String(provider || "higgsfield").toLowerCase();
+  const config = OTP_PROVIDERS[key];
+  if (!config) {
+    throw new Error("Chế độ tra cứu không hợp lệ.");
+  }
+  return config;
+}
 
 const EMAIL_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 export const EMAIL_PATTERN = new RegExp(`^[a-z0-9][a-z0-9._-]*@${EMAIL_LABEL}(?:\\.${EMAIL_LABEL})+$`);
@@ -376,7 +408,7 @@ function decodePartPayload(part) {
   return decodeBytesWithCharset(decodedBytes, part.getContentCharset());
 }
 
-export function extractBodyAndOtp(msg) {
+export function extractBodyAndOtp(msg, { allowExtendedDigits = false } = {}) {
   const plain = [];
   const html = [];
   for (const part of walkBodyParts(msg)) {
@@ -399,8 +431,17 @@ export function extractBodyAndOtp(msg) {
     body = extractHtmlMailText(html.join("\n")).trim();
   }
   const contextual = CONTEXT_OTP.exec(body);
-  const match = contextual || OTP_PATTERN.exec(body);
-  const otp = match ? (contextual ? match[1] : match[0]) : null;
+  if (contextual) {
+    return { body, otp: contextual[1] };
+  }
+  if (allowExtendedDigits) {
+    const extended = INBOX_CONTEXT_OTP.exec(body);
+    if (extended) {
+      return { body, otp: extended[1] };
+    }
+  }
+  const match = OTP_PATTERN.exec(body);
+  const otp = match ? match[0] : null;
   return { body, otp };
 }
 
@@ -496,12 +537,14 @@ function recipientAddresses(msg) {
   return addresses;
 }
 
-function isHiggsfieldDomain(domain) {
+function matchesProviderDomain(domain, providerConfig) {
   const normalized = String(domain || "").toLowerCase();
-  return normalized === "higgsfield.ai" || normalized.endsWith(".higgsfield.ai");
+  return providerConfig.domains.some(
+    (allowed) => normalized === allowed || normalized.endsWith(`.${allowed}`),
+  );
 }
 
-function authenticatedHiggsfieldRelay(msg, recipients) {
+function authenticatedProviderRelay(msg, recipients, providerConfig) {
   const recipientSet = new Set(recipients);
   let originalSender = false;
   for (const header of msg.getAll("X-ICLOUD-HME")) {
@@ -518,7 +561,7 @@ function authenticatedHiggsfieldRelay(msg, recipients) {
       at > 0
       && sender.indexOf("@", at + 1) === -1
       && recipientSet.has(fields.p || "")
-      && isHiggsfieldDomain(sender.slice(at + 1))
+      && matchesProviderDomain(sender.slice(at + 1), providerConfig)
     ) {
       originalSender = true;
     }
@@ -530,7 +573,7 @@ function authenticatedHiggsfieldRelay(msg, recipients) {
     const normalized = header.replace(WS_STRIP_RE, " ").trim().toLowerCase();
     if (DKIM_PASS_RE.test(normalized)) {
       const domainMatch = DKIM_DOMAIN_RE.exec(normalized);
-      if (domainMatch && isHiggsfieldDomain(domainMatch[1].replace(TRIM_QUOTES_RE, ""))) {
+      if (domainMatch && matchesProviderDomain(domainMatch[1].replace(TRIM_QUOTES_RE, ""), providerConfig)) {
         return true;
       }
     }
@@ -540,7 +583,7 @@ function authenticatedHiggsfieldRelay(msg, recipients) {
         const cleaned = senderMatch[1].replace(TRIM_ANGLE_QUOTES_RE, "");
         const at = cleaned.lastIndexOf("@");
         const domain = at !== -1 ? cleaned.slice(at + 1) : cleaned;
-        if (isHiggsfieldDomain(domain)) {
+        if (matchesProviderDomain(domain, providerConfig)) {
           return true;
         }
       }
@@ -549,7 +592,7 @@ function authenticatedHiggsfieldRelay(msg, recipients) {
   return false;
 }
 
-function hasValidHiggsfieldSender(msg, recipients) {
+function hasValidProviderSender(msg, recipients, providerConfig) {
   const senders = parseAddresses(msg.getAll("From").map((value) => decodeStr(value)));
   if (senders.length !== 1) {
     return false;
@@ -560,26 +603,30 @@ function hasValidHiggsfieldSender(msg, recipients) {
     return false;
   }
   const domain = sender.slice(at + 1);
-  return isHiggsfieldDomain(domain) || (domain === "icloud.com" && authenticatedHiggsfieldRelay(msg, recipients));
+  return matchesProviderDomain(domain, providerConfig)
+    || (domain === "icloud.com" && authenticatedProviderRelay(msg, recipients, providerConfig));
 }
 
-export function isHiggsfieldMessage(msg) {
+export function isProviderMessage(msg, provider = "higgsfield") {
+  const providerConfig = resolveOtpProvider(provider);
   const recipients = recipientAddresses(msg);
   if (!recipients.length || recipients.some(addressHasPlusTag)) {
     return false;
   }
-  return hasValidHiggsfieldSender(msg, recipients);
+  return hasValidProviderSender(msg, recipients, providerConfig);
 }
 
-export function matchHiggsfieldRecipient(msg, target) {
+export function matchProviderRecipient(msg, target, provider = "higgsfield") {
+  const providerConfig = resolveOtpProvider(provider);
   const recipients = recipientAddresses(msg);
   if (!recipients.length || !recipients.includes(target) || recipients.some(addressHasPlusTag)) {
     return null;
   }
-  return hasValidHiggsfieldSender(msg, recipients) ? recipients : null;
+  return hasValidProviderSender(msg, recipients, providerConfig) ? recipients : null;
 }
 
-export function isDirectHiggsfieldSender(sender, target) {
+export function isDirectProviderSender(sender, target, provider = "higgsfield") {
+  const providerConfig = resolveOtpProvider(provider);
   if (typeof sender !== "string" || !sender || sender.includes("\r") || sender.includes("\n")) {
     return false;
   }
@@ -595,24 +642,46 @@ export function isDirectHiggsfieldSender(sender, target) {
   if (at <= 0 || addr.indexOf("@", at + 1) !== -1) {
     return false;
   }
-  return isHiggsfieldDomain(addr.slice(at + 1));
+  return matchesProviderDomain(addr.slice(at + 1), providerConfig);
 }
 
-export function hasSubjectOtp(summary) {
-  return typeof summary?.subject === "string" && SUBJECT_OTP_DIRECT.test(summary.subject);
+export function isHiggsfieldMessage(msg) {
+  return isProviderMessage(msg, "higgsfield");
 }
 
-export function extractSubjectOtp(msg) {
-  const subject = decodeStr(msg.get("Subject", "")).trim();
-  if (!subject) {
+export function matchHiggsfieldRecipient(msg, target) {
+  return matchProviderRecipient(msg, target, "higgsfield");
+}
+
+export function isDirectHiggsfieldSender(sender, target) {
+  return isDirectProviderSender(sender, target, "higgsfield");
+}
+
+function matchSubjectOtp(subject, allowExtendedDigits = false) {
+  if (typeof subject !== "string" || !subject) {
     return null;
   }
-  const direct = SUBJECT_OTP_DIRECT.exec(subject);
-  if (!direct) {
-    return null;
+  for (const pattern of SUBJECT_OTP_PATTERNS) {
+    const match = pattern.exec(subject);
+    if (!match) {
+      continue;
+    }
+    const code = match[1];
+    if (!allowExtendedDigits && code.length !== 6) {
+      return null;
+    }
+    const allMatches = subject.match(allowExtendedDigits ? EXTENDED_OTP_PATTERN_GLOBAL : OTP_PATTERN_GLOBAL) || [];
+    return allMatches.length === 1 ? code : null;
   }
-  const allMatches = subject.match(OTP_PATTERN_GLOBAL) || [];
-  return allMatches.length === 1 ? direct[1] : null;
+  return null;
+}
+
+export function hasSubjectOtp(summary, { allowExtendedDigits = false } = {}) {
+  return matchSubjectOtp(summary?.subject, allowExtendedDigits) !== null;
+}
+
+export function extractSubjectOtp(msg, { allowExtendedDigits = false } = {}) {
+  return matchSubjectOtp(decodeStr(msg.get("Subject", "")).trim(), allowExtendedDigits);
 }
 
 function getWorkerSources(record) {
@@ -679,6 +748,11 @@ export function extractInboxOtp(record) {
     return null;
   }
   return candidates.size === 1 ? candidates.values().next().value : null;
+}
+
+export function extractProviderOtp(record, provider = "higgsfield") {
+  const providerConfig = resolveOtpProvider(provider);
+  return providerConfig.allowExtendedDigits ? extractInboxOtp(record) : extractWorkerOtp(record);
 }
 
 function parseInternalDate(metadata) {
@@ -749,8 +823,13 @@ export function serializeHeaderOtp(uid, msg, otp, receivedTimestamp = null, { re
   };
 }
 
-export function serializeMessage(uid, msg, receivedTimestamp = null, { includeBody = false, recipients } = {}) {
-  const { body, otp } = extractBodyAndOtp(msg);
+export function serializeMessage(
+  uid,
+  msg,
+  receivedTimestamp = null,
+  { includeBody = false, recipients, allowExtendedDigits = false } = {},
+) {
+  const { body, otp } = extractBodyAndOtp(msg, { allowExtendedDigits });
   const to = decodeStr(msg.get("To", ""));
   const addresses = recipients ?? recipientAddresses(msg);
   const snippet = body.replace(WS_STRIP_RE, " ").trim();

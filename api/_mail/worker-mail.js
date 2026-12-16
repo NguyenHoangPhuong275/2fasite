@@ -22,10 +22,11 @@ import {
 import {
   AUTH_SUBJECT,
   addressHasPlusTag,
-  extractWorkerOtp,
+  extractProviderOtp,
   formatRfc2822Date,
   hasSubjectOtp,
-  isDirectHiggsfieldSender,
+  isDirectProviderSender,
+  resolveOtpProvider,
 } from "./parsing.js";
 import { messageCache } from "./worker-cache.js";
 
@@ -278,8 +279,8 @@ function resolveWorkerTarget(rawTarget) {
   return { target, domain };
 }
 
-async function mailSnapshot(base, token, target, deadlineMs) {
-  const scope = `${base}\0${getTokenHash(token)}\0${target}`;
+async function mailSnapshot(base, token, target, deadlineMs, cacheNamespace = "") {
+  const scope = `${cacheNamespace}\0${base}\0${getTokenHash(token)}\0${target}`;
   const params = new URLSearchParams({ to: target });
   const known = messageCache.known(scope);
   if (known) params.set("known", known);
@@ -327,14 +328,14 @@ function isAuthSummary(summary) {
   return Boolean(verif && typeof verif === "object" && (verif.status === "detected" || verif.status === "expired"));
 }
 
-function processWorkerRecord(scope, summary, revision, record, target) {
-  if (record && !isDirectHiggsfieldSender(record.from, target)) {
+function processWorkerRecord(scope, summary, revision, record, target, providerConfig) {
+  if (record && !isDirectProviderSender(record.from, target, providerConfig)) {
     messageCache.put(scope, summary, revision, SKIP_PARSED);
     return null;
   }
   if (!record || !validStamp(record.receivedAt)) return null;
   const parsed = {
-    otp: extractWorkerOtp(record),
+    otp: extractProviderOtp(record, providerConfig),
     subject: typeof record.subject === "string" ? record.subject : "",
     receivedAt: record.receivedAt / 1000,
     date: formatRfc2822Date(record.receivedAt / 1000),
@@ -343,14 +344,15 @@ function processWorkerRecord(scope, summary, revision, record, target) {
   return parsed;
 }
 
-export async function latestOtp(target, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } = {}) {
+export async function latestOtp(target, { maxAgeSeconds = OTP_MAX_AGE_SECONDS, provider = "higgsfield" } = {}) {
+  const providerConfig = resolveOtpProvider(provider);
   const deadlineMs = performance.now() + LOOKUP_TIMEOUT_MS;
   const domain = target.slice(target.lastIndexOf("@") + 1);
   if (!configuredDomains().has(domain)) {
     throw new ConfigurationError("Domain email chưa được cấu hình cho Worker Mail.");
   }
   const { base, token } = getCredentials();
-  const { snapshot, scope, candidates, searchLimited } = await mailSnapshot(base, token, target, deadlineMs);
+  const { snapshot, scope, candidates, searchLimited } = await mailSnapshot(base, token, target, deadlineMs, providerConfig.id);
   const revision = Number.isInteger(snapshot.revision) ? snapshot.revision : null;
   const minStampMs = minStampFromMaxAge(maxAgeSeconds);
 
@@ -362,7 +364,7 @@ export async function latestOtp(target, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } 
   for (const summary of candidates) {
     const sender = summary.from;
     const truncatedSender = typeof sender === "string" && sender.endsWith("…");
-    if (!truncatedSender && !isDirectHiggsfieldSender(sender, target)) continue;
+    if (!truncatedSender && !isDirectProviderSender(sender, target, providerConfig)) continue;
     const messageId = summary.id;
     if (typeof messageId !== "string" || !MESSAGE_ID_RE.test(messageId)) continue;
     if (minStampMs !== null && (summary.receivedAt ?? 0) < minStampMs) {
@@ -398,7 +400,7 @@ export async function latestOtp(target, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } 
       if (snapshotData && typeof snapshotData === "object" && snapshotData.id === messageId) {
         idx += 1;
         const record = await mailRecord(base, token, target, messageId, deadlineMs, snapshotData);
-        const found = evaluateParsed(processWorkerRecord(scope, summary, revision, record, target));
+        const found = evaluateParsed(processWorkerRecord(scope, summary, revision, record, target, providerConfig));
         if (found) return found;
         continue;
       }
@@ -422,7 +424,7 @@ export async function latestOtp(target, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } 
           }
         }
         toFetch.push(item);
-        if (hasSubjectOtp(item.summary)) break;
+        if (hasSubjectOtp(item.summary, providerConfig)) break;
       }
 
       const fetchedMap = await fetchDetailWaves(toFetch, {
@@ -437,7 +439,7 @@ export async function latestOtp(target, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } 
         idx += 1;
         const parsed = waveCacheHits.has(wIdx)
           ? waveCacheHits.get(wIdx)
-          : processWorkerRecord(scope, item.summary, revision, fetchedMap.get(item.messageId) ?? null, target);
+          : processWorkerRecord(scope, item.summary, revision, fetchedMap.get(item.messageId) ?? null, target, providerConfig);
         const found = evaluateParsed(parsed);
         if (found) return found;
       }
@@ -470,7 +472,7 @@ export async function microsoftInbox(rawTarget, { summaryOnly = false } = {}) {
   const { target, domain } = resolved;
 
   const { base, token } = getCredentials();
-  const { snapshot, candidates, searchLimited } = await mailSnapshot(base, token, target, deadlineMs);
+  const { snapshot, candidates, searchLimited } = await mailSnapshot(base, token, target, deadlineMs, "microsoft");
   const validSummaries = [];
 
   for (const summary of candidates) {

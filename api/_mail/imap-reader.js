@@ -7,9 +7,10 @@ import {
   AUTH_SUBJECT,
   decodeStr,
   extractSubjectOtp,
-  isHiggsfieldMessage,
-  matchHiggsfieldRecipient,
+  isProviderMessage,
+  matchProviderRecipient,
   receivedAt,
+  resolveOtpProvider,
   serializeHeaderOtp,
   serializeMessage,
 } from "./parsing.js";
@@ -47,10 +48,6 @@ function cachePut(cache, key, value) {
   }
 }
 
-function cacheKey(uid, target) {
-  return `${uid}\0${target}`;
-}
-
 function isUsableCacheEntry(entry, minReceivedAt) {
   if (!entry) {
     return false;
@@ -61,13 +58,13 @@ function isUsableCacheEntry(entry, minReceivedAt) {
   return true;
 }
 
-function candidateBatch(candidates, offset, target, cache, minReceivedAt) {
+function candidateBatch(ctx, candidates, offset) {
   const batch = candidates.slice(offset, offset + HEADER_BATCH_SIZE);
   for (let i = 0; i < batch.length; i += 1) {
-    const previous = cache.get(cacheKey(batch[i], target));
+    const previous = ctx.cache.get(ctx.key(batch[i]));
     if (previous && previous.otp) {
       const prevTs = previous.receivedAt;
-      if (minReceivedAt === null || (prevTs != null && prevTs >= minReceivedAt)) {
+      if (ctx.minReceivedAt === null || (prevTs != null && prevTs >= ctx.minReceivedAt)) {
         return batch.slice(0, i + 1);
       }
     }
@@ -75,10 +72,10 @@ function candidateBatch(candidates, offset, target, cache, minReceivedAt) {
   return batch;
 }
 
-async function scopeMetadata(client, batch, target, cache, deadlineMs, minReceivedAt) {
+async function scopeMetadata(ctx, batch) {
   const unknown = [];
   for (const uid of batch) {
-    if (!isUsableCacheEntry(cache.get(cacheKey(uid, target)), minReceivedAt)) {
+    if (!isUsableCacheEntry(ctx.cache.get(ctx.key(uid)), ctx.minReceivedAt)) {
       unknown.push(uid);
     }
   }
@@ -86,47 +83,46 @@ async function scopeMetadata(client, batch, target, cache, deadlineMs, minReceiv
     return { matched: new Map(), headerRecords: new Map(), staleSeen: false };
   }
 
-  const metadata = await fetchMessageInfo(client, unknown.join(","), {
+  const metadata = await fetchMessageInfo(ctx.client, unknown.join(","), {
     byUid: true,
-    deadlineMs,
+    deadlineMs: ctx.deadlineMs,
     includeHeaders: true,
   });
   const matched = new Map();
   const headerRecords = new Map();
   let staleSeen = false;
-  const canCache = Boolean(client._readerValidity);
 
   for (const uid of unknown) {
     const info = metadata.get(uid);
     const recipients = (
       info && info.headers && info.size > 0 && info.size <= MAX_MESSAGE_BYTES
-        ? matchHiggsfieldRecipient(info.headers, target)
+        ? matchProviderRecipient(info.headers, ctx.target, ctx.provider)
         : null
     );
     if (!recipients) {
-      if (canCache) {
-        cachePut(cache, cacheKey(uid, target), SKIP_RECORD);
+      if (ctx.canCache) {
+        cachePut(ctx.cache, ctx.key(uid), SKIP_RECORD);
       }
       continue;
     }
     const stamp = receivedAt(info.headers, info.metadata);
-    const headerOtp = extractSubjectOtp(info.headers);
+    const headerOtp = extractSubjectOtp(info.headers, ctx.provider);
     if (headerOtp) {
       const record = serializeHeaderOtp(uid, info.headers, headerOtp, stamp, { recipients });
-      if (canCache) {
-        cachePut(cache, cacheKey(uid, target), record);
+      if (ctx.canCache) {
+        cachePut(ctx.cache, ctx.key(uid), record);
       }
-      if (minReceivedAt !== null && stamp !== null && stamp < minReceivedAt) {
+      if (ctx.minReceivedAt !== null && stamp !== null && stamp < ctx.minReceivedAt) {
         staleSeen = true;
         continue;
       }
       headerRecords.set(uid, record);
       continue;
     }
-    if (minReceivedAt !== null && stamp !== null && stamp < minReceivedAt) {
+    if (ctx.minReceivedAt !== null && stamp !== null && stamp < ctx.minReceivedAt) {
       staleSeen = true;
-      if (canCache) {
-        cachePut(cache, cacheKey(uid, target), { otp: null, _staleTs: stamp });
+      if (ctx.canCache) {
+        cachePut(ctx.cache, ctx.key(uid), { otp: null, _staleTs: stamp });
       }
       continue;
     }
@@ -135,17 +131,17 @@ async function scopeMetadata(client, batch, target, cache, deadlineMs, minReceiv
   return { matched, headerRecords, staleSeen };
 }
 
-async function chunkRecords(client, chunk, target, metadata, headerRecords, cache, deadlineMs) {
+async function chunkRecords(ctx, chunk, metadata, headerRecords) {
   const records = new Map();
   const selected = new Map();
   for (const uid of chunk) {
-    const key = cacheKey(uid, target);
+    const key = ctx.key(uid);
     if (headerRecords.has(uid)) {
       records.set(uid, headerRecords.get(uid));
-    } else if (cache.has(key)) {
-      const cached = cache.get(key);
-      cache.delete(key);
-      cache.set(key, cached);
+    } else if (ctx.cache.has(key)) {
+      const cached = ctx.cache.get(key);
+      ctx.cache.delete(key);
+      ctx.cache.set(key, cached);
       if (!cached._skip) {
         records.set(uid, cached);
       }
@@ -156,30 +152,32 @@ async function chunkRecords(client, chunk, target, metadata, headerRecords, cach
   }
 
   if (selected.size) {
-    const { messages } = await fetchMessages(client, Array.from(selected.keys()).join(","), {
+    const { messages } = await fetchMessages(ctx.client, Array.from(selected.keys()).join(","), {
       byUid: true,
-      deadlineMs,
-      messageFilter: isHiggsfieldMessage,
+      deadlineMs: ctx.deadlineMs,
+      messageFilter: (msg) => isProviderMessage(msg, ctx.provider),
       metadata: selected,
       batchBodies: true,
     });
     const matchedUids = new Set();
-    const canCache = Boolean(client._readerValidity);
     for (const item of messages) {
-      const recipients = matchHiggsfieldRecipient(item.msg, target);
+      const recipients = matchProviderRecipient(item.msg, ctx.target, ctx.provider);
       if (recipients) {
         matchedUids.add(item.uid);
-        const record = serializeMessage(item.uid, item.msg, item.receivedAt, { recipients });
+        const record = serializeMessage(item.uid, item.msg, item.receivedAt, {
+          recipients,
+          allowExtendedDigits: ctx.provider.allowExtendedDigits,
+        });
         records.set(item.uid, record);
-        if (canCache) {
-          cachePut(cache, cacheKey(item.uid, target), record);
+        if (ctx.canCache) {
+          cachePut(ctx.cache, ctx.key(item.uid), record);
         }
       }
     }
-    if (canCache) {
+    if (ctx.canCache) {
       for (const uid of selected.keys()) {
         if (!matchedUids.has(uid)) {
-          cachePut(cache, cacheKey(uid, target), SKIP_RECORD);
+          cachePut(ctx.cache, ctx.key(uid), SKIP_RECORD);
         }
       }
     }
@@ -195,11 +193,11 @@ async function chunkRecords(client, chunk, target, metadata, headerRecords, cach
   return ordered;
 }
 
-function isAuthHeader(uid, target, metadata, headerRecords, cache) {
+function isAuthHeader(ctx, uid, metadata, headerRecords) {
   if (headerRecords.has(uid)) {
     return true;
   }
-  const cached = cache.get(cacheKey(uid, target));
+  const cached = ctx.cache.get(ctx.key(uid));
   if (cached) {
     return Boolean(cached.otp) || AUTH_SUBJECT.test(cached.subject || "");
   }
@@ -210,24 +208,42 @@ function isAuthHeader(uid, target, metadata, headerRecords, cache) {
   return false;
 }
 
-async function readLatestOtpRecord(client, target, deadlineMs, minReceivedAt) {
+async function searchCandidateUids(ctx) {
+  const fromTerms = ctx.provider.imapSearchFroms;
+  if (fromTerms.length === 1) {
+    return ctx.client.uidSearch(`FROM "${fromTerms[0]}" TEXT "${ctx.target}"`, ctx.deadlineMs);
+  }
+  const combined = new Set();
+  for (const term of fromTerms) {
+    const found = await ctx.client.uidSearch(`FROM "${term}" TEXT "${ctx.target}"`, ctx.deadlineMs);
+    for (const uid of found) {
+      combined.add(uid);
+    }
+  }
+  return Array.from(combined).sort((a, b) => b - a);
+}
+
+async function readLatestOtpRecord(client, target, deadlineMs, minReceivedAt, providerConfig) {
   const { uidValidity } = await client.examineInbox(deadlineMs);
   const cache = getMessageCache(client, uidValidity);
-  const candidates = await client.uidSearch(`FROM "higgsfield" TEXT "${target}"`, deadlineMs);
+  const ctx = {
+    client,
+    target,
+    cache,
+    deadlineMs,
+    minReceivedAt,
+    provider: providerConfig,
+    canCache: Boolean(client._readerValidity),
+    key: (uid) => `${providerConfig.id}\0${uid}\0${target}`,
+  };
+  const candidates = await searchCandidateUids(ctx);
   let checked = 0;
   let staleSeen = false;
 
   const maxCandidates = Math.min(candidates.length, CANDIDATE_LIMIT);
   for (let offset = 0; offset < maxCandidates; offset += HEADER_BATCH_SIZE) {
-    const batch = candidateBatch(candidates, offset, target, cache, minReceivedAt);
-    const { matched, headerRecords, staleSeen: batchStale } = await scopeMetadata(
-      client,
-      batch,
-      target,
-      cache,
-      deadlineMs,
-      minReceivedAt,
-    );
+    const batch = candidateBatch(ctx, candidates, offset);
+    const { matched, headerRecords, staleSeen: batchStale } = await scopeMetadata(ctx, batch);
     if (batchStale) {
       staleSeen = true;
     }
@@ -235,7 +251,7 @@ async function readLatestOtpRecord(client, target, deadlineMs, minReceivedAt) {
     const authUids = [];
     const otherUids = [];
     for (const uid of batch) {
-      if (isAuthHeader(uid, target, matched, headerRecords, cache)) {
+      if (isAuthHeader(ctx, uid, matched, headerRecords)) {
         authUids.push(uid);
       } else {
         otherUids.push(uid);
@@ -249,7 +265,7 @@ async function readLatestOtpRecord(client, target, deadlineMs, minReceivedAt) {
         selected.push(uid);
         break;
       }
-      const cached = cache.get(cacheKey(uid, target));
+      const cached = cache.get(ctx.key(uid));
       if (isUsableCacheEntry(cached, minReceivedAt)) {
         if ("_staleTs" in cached) {
           staleSeen = true;
@@ -275,7 +291,7 @@ async function readLatestOtpRecord(client, target, deadlineMs, minReceivedAt) {
 
     for (let idx = 0; idx < selected.length; idx += BODY_BATCH_SIZE) {
       const chunk = selected.slice(idx, idx + BODY_BATCH_SIZE);
-      const fetched = await chunkRecords(client, chunk, target, matched, headerRecords, cache, deadlineMs);
+      const fetched = await chunkRecords(ctx, chunk, matched, headerRecords);
       for (const record of fetched) {
         if (!record.otp) {
           continue;
@@ -300,8 +316,9 @@ async function readLatestOtpRecord(client, target, deadlineMs, minReceivedAt) {
 
 export async function latestOtp(
   rawTarget,
-  { maxAgeSeconds = OTP_MAX_AGE_SECONDS, pool = readerPool, tlsOptions = {} } = {},
+  { maxAgeSeconds = OTP_MAX_AGE_SECONDS, pool = readerPool, tlsOptions = {}, provider = "higgsfield" } = {},
 ) {
+  const providerConfig = resolveOtpProvider(provider);
   const target = readerTarget(rawTarget);
   const deadlineMs = performance.now() + LOOKUP_TIMEOUT_MS;
   const minReceivedAt = maxAgeSeconds != null && maxAgeSeconds > 0
@@ -316,7 +333,7 @@ export async function latestOtp(
         result = await pool.withSession(
           credentials,
           deadlineMs,
-          (client) => readLatestOtpRecord(client, target, deadlineMs, minReceivedAt),
+          (client) => readLatestOtpRecord(client, target, deadlineMs, minReceivedAt, providerConfig),
           tlsOptions,
         );
         break;

@@ -236,6 +236,11 @@
     gap: 0.35rem;
   }
 
+  .otp-digits[data-length="7"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) 0.34rem repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
   .otp-digits[data-length="8"] {
     grid-template-columns: repeat(4, minmax(0, 1fr)) 0.3rem repeat(4, minmax(0, 1fr));
     gap: 0.25rem;
@@ -244,6 +249,10 @@
   .otp-digit {
     height: 4.35rem;
     font-size: clamp(1.85rem, 9.5vw, 2.75rem);
+  }
+
+  .otp-digits[data-length="7"] .otp-digit {
+    font-size: clamp(1.6rem, 8.2vw, 2.45rem);
   }
 
   .otp-digits[data-length="8"] .otp-digit {
@@ -257,6 +266,22 @@
 }
 
 @media (max-width: 560px) {
+  .mode-switch {
+    flex: 1 0 100%;
+    margin-left: 0;
+  }
+
+  .mode-options {
+    display: flex;
+    width: 100%;
+  }
+
+  .mode-option {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 0.45rem;
+  }
+
   .inbox-reader {
     width: calc(100% - 0.75rem);
     max-width: calc(100% - 0.75rem);
@@ -311,8 +336,8 @@
   }
 
   .mode-option {
-    min-width: 2.4rem;
-    padding: 0 0.42rem;
+    min-width: 0;
+    padding: 0 0.35rem;
     font-size: 0.74rem;
   }
 

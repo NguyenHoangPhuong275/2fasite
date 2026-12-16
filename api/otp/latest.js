@@ -1,5 +1,6 @@
 import { ServiceError } from "../_mail/errors.js";
 import * as otpLookup from "../_mail/otp-lookup.js";
+import { OTP_PROVIDERS } from "../_mail/parsing.js";
 import {
   getQueryParams,
   guardOtpRoute,
@@ -13,6 +14,7 @@ const CORS_OPTIONS = Object.freeze({
   methods: ["GET", "POST", "OPTIONS"],
   headers: ["Content-Type"],
 });
+const ALLOWED_MODES = new Set([...Object.keys(OTP_PROVIDERS), "microsoft"]);
 
 function validateLookupFields(source, target, mode) {
   const fields = [];
@@ -26,13 +28,13 @@ function validateLookupFields(source, target, mode) {
 }
 
 async function runOtpLookup(res, { target, mode, summaryOnly }) {
-  if (mode !== "higgsfield" && mode !== "microsoft") {
+  if (!ALLOWED_MODES.has(mode)) {
     return res.status(400).json({ detail: "Chế độ tra cứu không hợp lệ." });
   }
   try {
     const result = mode === "microsoft"
       ? await otpLookup.microsoftInbox(target, { summaryOnly })
-      : await otpLookup.latestOtp(target);
+      : await otpLookup.latestOtp(target, { provider: mode });
     return res.status(200).json(result);
   } catch (error) {
     if (error instanceof ServiceError) {

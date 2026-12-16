@@ -14,6 +14,7 @@ export const OTP_REMAINING_PREFIX = "Còn";
 
 export const MODE_2FA = "2fa";
 export const MODE_HIGGSFIELD = "higgsfield";
+export const MODE_MUSE = "muse";
 export const MODE_MICROSOFT = "microsoft";
 
 export const MAIL_API_ENDPOINT = "/api/otp/latest";
@@ -26,6 +27,31 @@ export const MID_POLL_MS = 750;
 export const POLL_INTERVAL_MS = 1000;
 
 export const DESKTOP_SPLIT_MEDIA_QUERY = "(min-width: 1080px)";
+
+export const MODE_ORDER = Object.freeze([
+  MODE_2FA,
+  MODE_HIGGSFIELD,
+  MODE_MUSE,
+  MODE_MICROSOFT,
+]);
+
+function createMailOtpModeConfig(titleAccent, { allowExtendedOtp = false } = {}) {
+  return Object.freeze({
+    titleLead: "OTP",
+    titleAccent,
+    label: "Email nhận mã",
+    placeholder: "Email hoặc email|pass|token|client_id",
+    button: "Tìm mã",
+    loadingButton: "Đang tìm",
+    idleHint: "",
+    stageIdleBadge: "Chờ tra cứu",
+    stageActiveBadge: "Đã nhận",
+    stageIdleNote: "",
+    stageActiveNote: OTP_COPY_HINT_TEXT,
+    autocapitalize: "none",
+    allowExtendedOtp,
+  });
+}
 
 export const MODE_CONFIG = Object.freeze({
   [MODE_2FA]: Object.freeze({
@@ -42,20 +68,8 @@ export const MODE_CONFIG = Object.freeze({
     stageActiveNote: OTP_COPY_HINT_TEXT,
     autocapitalize: "characters",
   }),
-  [MODE_HIGGSFIELD]: Object.freeze({
-    titleLead: "OTP",
-    titleAccent: "Higgsfield",
-    label: "Email nhận mã",
-    placeholder: "Email hoặc email|pass|token|client_id",
-    button: "Tìm mã",
-    loadingButton: "Đang tìm",
-    idleHint: "",
-    stageIdleBadge: "Chờ tra cứu",
-    stageActiveBadge: "Đã nhận",
-    stageIdleNote: "",
-    stageActiveNote: OTP_COPY_HINT_TEXT,
-    autocapitalize: "none",
-  }),
+  [MODE_HIGGSFIELD]: createMailOtpModeConfig("Higgsfield", { allowExtendedOtp: false }),
+  [MODE_MUSE]: createMailOtpModeConfig("Muse", { allowExtendedOtp: true }),
   [MODE_MICROSOFT]: Object.freeze({
     titleLead: "Hộp thư",
     titleAccent: "Microsoft",
@@ -71,3 +85,7 @@ export const MODE_CONFIG = Object.freeze({
     autocapitalize: "none",
   }),
 });
+
+export function isValidMode(mode) {
+  return typeof mode === "string" && Object.prototype.hasOwnProperty.call(MODE_CONFIG, mode);
+}

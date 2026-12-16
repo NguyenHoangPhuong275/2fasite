@@ -12,9 +12,13 @@ import {
   extractInboxOtp,
   extractSubjectOtp,
   extractWorkerOtp,
+  hasSubjectOtp,
   isDirectHiggsfieldSender,
+  isDirectProviderSender,
   isHiggsfieldMessage,
+  isProviderMessage,
   matchHiggsfieldRecipient,
+  matchProviderRecipient,
   parseMimeMessage,
   receivedAt,
 } from "../api/_mail/parsing.js";
@@ -171,4 +175,70 @@ test("sanitizes HTML preview with strict CSP, handles unclosed head, and themes 
   const longText = emailPlainText({ text: "a".repeat(EMAIL_BODY_LIMIT + 50) });
   assert.equal(longText.text.length, EMAIL_BODY_LIMIT);
   assert.equal(longText.truncated, true);
+});
+
+test("validates Muse direct senders, Meta account senders, subdomains, iCloud HME relay, and isolates from Higgsfield", () => {
+  assert.equal(isDirectProviderSender("Muse <noreply@muse.ai>", "reader@kenjaku.online", "muse"), true);
+  assert.equal(isDirectProviderSender("notifications@mail.muse.ai", "reader@kenjaku.online", "muse"), true);
+  assert.equal(isDirectProviderSender("Meta <notification@email.meta.com>", "reader@kenjaku.online", "muse"), true);
+  assert.equal(isDirectProviderSender("Meta <security@account.meta.com>", "reader@kenjaku.online", "muse"), true);
+  assert.equal(isDirectProviderSender("Muse <noreply@muse.ai>", "reader@kenjaku.online", "higgsfield"), false);
+  assert.equal(isDirectProviderSender("Meta <notification@email.meta.com>", "reader@kenjaku.online", "higgsfield"), false);
+  assert.equal(isDirectProviderSender("Higgsfield <noreply@higgsfield.ai>", "reader@kenjaku.online", "muse"), false);
+  assert.equal(isDirectProviderSender("noreply@fakemuse.ai", "reader@kenjaku.online", "muse"), false);
+  assert.equal(isDirectProviderSender("noreply@muse.ai.evil.com", "reader@kenjaku.online", "muse"), false);
+  assert.equal(isDirectProviderSender("noreply@fakemeta.com", "reader@kenjaku.online", "muse"), false);
+  assert.equal(isDirectProviderSender("noreply@meta.com.evil.com", "reader@kenjaku.online", "muse"), false);
+  assert.equal(isDirectProviderSender("noreply@muse.com", "reader@kenjaku.online", "muse"), false);
+  assert.equal(isDirectProviderSender("noreply@muse.ai", "reader+tag@kenjaku.online", "muse"), false);
+  assert.throws(() => isDirectProviderSender("noreply@muse.ai", "reader@kenjaku.online", "unknown"));
+
+  const metaLogin = parseMimeMessage([
+    "From: Meta <notification@email.meta.com>",
+    "To: alias@icloud.com",
+    "Subject: Use code 515123 to log in",
+    "",
+    "Login code 515123",
+  ].join("\r\n"));
+  assert.equal(isProviderMessage(metaLogin, "muse"), true);
+  assert.equal(isProviderMessage(metaLogin, "higgsfield"), false);
+  assert.equal(extractSubjectOtp(metaLogin, { allowExtendedDigits: true }), "515123");
+  assert.equal(hasSubjectOtp({ subject: "Use code 515123 to log in" }, { allowExtendedDigits: true }), true);
+  assert.equal(hasSubjectOtp({ subject: "Use code 44560072 to verify" }, { allowExtendedDigits: true }), true);
+  assert.equal(hasSubjectOtp({ subject: "Use code 44560072 to verify" }, { allowExtendedDigits: false }), false);
+
+  const metaReset = parseMimeMessage([
+    "From: Meta <notification@email.meta.com>",
+    "To: alias@icloud.com",
+    "Subject: Your password reset request",
+    "",
+    "Enter the following confirmation code to continue: Confirmation code 44560072",
+  ].join("\r\n"));
+  assert.equal(extractBodyAndOtp(metaReset, { allowExtendedDigits: true }).otp, "44560072");
+  assert.equal(extractBodyAndOtp(metaReset, { allowExtendedDigits: false }).otp, null);
+
+  const museHme = parseMimeMessage([
+    "From: Muse via iCloud <noreply_muse_ai@icloud.com>",
+    "To: alias@icloud.com",
+    "X-ICLOUD-HME: p=alias@icloud.com; s=noreply@muse.ai",
+    "Authentication-Results: dkim-verifier.icloud.com; dkim=pass header.d=muse.ai",
+    "Subject: 384920 is your Muse verification code",
+    "",
+    "Your Muse verification code is 384920.",
+  ].join("\r\n"));
+  assert.equal(isProviderMessage(museHme, "muse"), true);
+  assert.equal(isProviderMessage(museHme, "higgsfield"), false);
+  assert.deepEqual(matchProviderRecipient(museHme, "alias@icloud.com", "muse"), ["alias@icloud.com"]);
+  assert.equal(matchProviderRecipient(museHme, "alias@icloud.com", "higgsfield"), null);
+  assert.equal(extractSubjectOtp(museHme), "384920");
+
+  const forgedMuseHme = parseMimeMessage([
+    "From: Muse via iCloud <noreply_muse_ai@icloud.com>",
+    "To: alias@icloud.com",
+    "X-ICLOUD-HME: p=alias@icloud.com; s=noreply@muse.ai",
+    "Authentication-Results: dkim-verifier.icloud.com; dkim=fail header.d=muse.ai",
+    "",
+    "Code: 384920",
+  ].join("\r\n"));
+  assert.equal(isProviderMessage(forgedMuseHme, "muse"), false);
 });

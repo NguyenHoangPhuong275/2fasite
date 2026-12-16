@@ -35,11 +35,12 @@ import {
   RECIPIENT_HEADERS,
   RFC822_PREFIX_RE,
   addressHasPlusTag,
-  extractWorkerOtp,
+  extractProviderOtp,
   formatRfc2822Date,
   hasSubjectOtp,
-  isDirectHiggsfieldSender,
+  isDirectProviderSender,
   parseAddresses,
+  resolveOtpProvider,
 } from "./parsing.js";
 import { ParsedMessageCache, cacheSignature } from "./worker-cache.js";
 
@@ -267,10 +268,11 @@ async function fetchDetail(account, messageId, deadlineMs) {
   return detail;
 }
 
-export async function latestOtp(account, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } = {}) {
+export async function latestOtp(account, { maxAgeSeconds = OTP_MAX_AGE_SECONDS, provider = "higgsfield" } = {}) {
+  const providerConfig = resolveOtpProvider(provider);
   const deadlineMs = performance.now() + LOOKUP_TIMEOUT_MS;
   const target = account.email;
-  const scope = account.scopeKey;
+  const scope = `${providerConfig.id}\0${account.scopeKey}`;
   const { candidates, searchLimited } = await listCandidates(account, deadlineMs, {
     limit: OTP_LIST_LIMIT,
     select: OTP_LIST_SELECT,
@@ -283,7 +285,7 @@ export async function latestOtp(account, { maxAgeSeconds = OTP_MAX_AGE_SECONDS }
 
   for (const summary of candidates) {
     if (!recipientMatches(summary, target, { allowEmptySummary: true })) continue;
-    if (!isDirectHiggsfieldSender(senderHeader(summary.from), target)) continue;
+    if (!isDirectProviderSender(senderHeader(summary.from), target, providerConfig)) continue;
     if (minStampMs !== null) {
       const stamp = receivedMs(summary.receivedDateTime);
       if (stamp !== null && stamp < minStampMs) {
@@ -322,7 +324,7 @@ export async function latestOtp(account, { maxAgeSeconds = OTP_MAX_AGE_SECONDS }
         }
       }
       toFetch.push(wSummary);
-      if (hasSubjectOtp(wSummary)) break;
+      if (hasSubjectOtp(wSummary, providerConfig)) break;
     }
 
     if (toFetch.length > 1) {
@@ -349,7 +351,7 @@ export async function latestOtp(account, { maxAgeSeconds = OTP_MAX_AGE_SECONDS }
 
       const detail = fetchedMap.get(wSummary.id) ?? null;
       if (!detail) continue;
-      if (!recipientMatches(detail, target) || !isDirectHiggsfieldSender(senderHeader(detail.from), target)) {
+      if (!recipientMatches(detail, target) || !isDirectProviderSender(senderHeader(detail.from), target, providerConfig)) {
         putCachedSummary(scope, wSummary, SKIP_PARSED);
         continue;
       }
@@ -362,7 +364,7 @@ export async function latestOtp(account, { maxAgeSeconds = OTP_MAX_AGE_SECONDS }
 
       checked += 1;
       const bodyFields = bodyRecord(detail);
-      const code = extractWorkerOtp(bodyFields);
+      const code = extractProviderOtp(bodyFields, providerConfig);
       const parsed = {
         otp: code,
         subject: bodyFields.subject,

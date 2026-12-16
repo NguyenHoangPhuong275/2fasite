@@ -5,8 +5,12 @@ import {
   MAIL_API_ENDPOINT,
   MAIL_PREVIEW_ENDPOINT,
   MID_POLL_MS,
+  MODE_2FA,
+  MODE_CONFIG,
+  MODE_HIGGSFIELD,
   MODE_MICROSOFT,
   POLL_INTERVAL_MS,
+  isValidMode,
 } from "./constants.js";
 
 const EMAIL_RE = /^[a-z0-9][a-z0-9._-]*@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;
@@ -123,22 +127,29 @@ export function buildPreviewUrl({ target, messageId, mailToken = "" }) {
   return `${MAIL_PREVIEW_ENDPOINT}?${query.toString()}`;
 }
 
+function resolveMailLookupMode(mode) {
+  return isValidMode(mode) && mode !== MODE_2FA ? mode : MODE_HIGGSFIELD;
+}
+
 function fetchLookupResponse(parsed, mode, signal, fetchFn = globalThis.fetch) {
-  const microsoft = mode === MODE_MICROSOFT;
+  const lookupMode = resolveMailLookupMode(mode);
+  const microsoft = lookupMode === MODE_MICROSOFT;
   if (parsed.hasCredentials) {
     return fetchFn(MAIL_API_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         target: parsed.raw,
-        mode: microsoft ? "microsoft" : "higgsfield",
+        mode: lookupMode,
         summary_only: microsoft,
       }),
       signal,
       cache: "no-store",
     });
   }
-  const suffix = microsoft ? "&mode=microsoft&summary_only=true" : "";
+  const suffix = microsoft
+    ? "&mode=microsoft&summary_only=true"
+    : (lookupMode === MODE_HIGGSFIELD ? "" : `&mode=${encodeURIComponent(lookupMode)}`);
   return fetchFn(
     `${MAIL_API_ENDPOINT}?target=${encodeURIComponent(parsed.email)}${suffix}`,
     { signal, cache: "no-store" },
@@ -268,7 +279,8 @@ export async function runMailLookup({
     }
 
     const otp = String(data.otp ?? "");
-    if (!SIX_DIGIT_RE.test(otp)) {
+    const otpPattern = MODE_CONFIG[mode]?.allowExtendedOtp ? OTP_BADGE_RE : SIX_DIGIT_RE;
+    if (!otpPattern.test(otp)) {
       throw new Error("Mã nhận được không hợp lệ.");
     }
     return { status: "success", data: { ...data, otp } };

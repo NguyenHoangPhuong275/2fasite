@@ -1,7 +1,7 @@
 import { ConfigurationError } from "./errors.js";
 import { OTP_MAX_AGE_SECONDS } from "./http.js";
 import * as outlookMail from "./outlook-mail.js";
-import { EMAIL_PATTERN } from "./parsing.js";
+import { EMAIL_PATTERN, resolveOtpProvider } from "./parsing.js";
 import * as workerMail from "./worker-mail.js";
 
 const ICLOUD_DOMAINS = new Set(["icloud.com", "me.com", "mac.com"]);
@@ -66,16 +66,17 @@ export function lookupTarget(value) {
   return resolveLookup(value).target;
 }
 
-export async function latestOtp(value, { maxAgeSeconds = OTP_MAX_AGE_SECONDS } = {}) {
+export async function latestOtp(value, { maxAgeSeconds = OTP_MAX_AGE_SECONDS, provider = "higgsfield" } = {}) {
+  const providerConfig = resolveOtpProvider(provider);
   const { target, account } = resolveLookup(value);
   if (account) {
-    return outlookMail.latestOtp(account, { maxAgeSeconds });
+    return outlookMail.latestOtp(account, { maxAgeSeconds, provider: providerConfig.id });
   }
   if (ICLOUD_DOMAINS.has(domainOf(target))) {
     const imapReader = await import("./imap-reader.js");
-    return imapReader.latestOtp(target, { maxAgeSeconds });
+    return imapReader.latestOtp(target, { maxAgeSeconds, provider: providerConfig.id });
   }
-  return workerMail.latestOtp(target, { maxAgeSeconds });
+  return workerMail.latestOtp(target, { maxAgeSeconds, provider: providerConfig.id });
 }
 
 export async function microsoftInbox(value, { summaryOnly = false } = {}) {

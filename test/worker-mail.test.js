@@ -271,3 +271,77 @@ test("worker microsoftInbox caps at 20, skips +tag, extracts 7-digit OTP, and pr
     assert.equal(await otpLookup.microsoftPreview(TARGET, tagId, { includeText: true }), null);
   });
 });
+
+test("worker latestOtp supports Muse provider and keeps Higgsfield and Muse caches isolated", async () => {
+  await withWorkerEnv({}, async () => {
+    const now = Date.now();
+    const museMail = makeMail(NEW_ID, {
+      from: "Muse <noreply@muse.ai>",
+      subject: "Verify your email",
+      otp: "048291",
+      text: "Your Muse verification code is 048291.",
+      receivedAt: now - 1000,
+    });
+    const hfMail = makeMail(OLD_ID, {
+      from: "Higgsfield <noreply@higgsfield.ai>",
+      subject: "Verification code",
+      otp: "918273",
+      text: "Your verification code: 918273.",
+      receivedAt: now - 5000,
+    });
+
+    globalThis.fetch = async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/mail/messages") {
+        return jsonResponse({
+          ok: true,
+          revision: 1,
+          messages: [
+            { id: museMail.id, from: "Muse <noreply@muse…", subject: museMail.subject, receivedAt: museMail.receivedAt },
+            { id: hfMail.id, from: hfMail.from, subject: hfMail.subject, receivedAt: hfMail.receivedAt },
+          ],
+          data: parsed.searchParams.get("known") ? null : museMail,
+        });
+      }
+      if (parsed.pathname === "/api/mail/message") {
+        const id = parsed.searchParams.get("id");
+        return jsonResponse({ ok: true, data: id === museMail.id ? museMail : hfMail });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    // Higgsfield queries first (would see truncated muse sender, fetch it, mark SKIP in higgsfield cache)
+    const hfRes = await otpLookup.latestOtp(TARGET, { provider: "higgsfield" });
+    assert.equal(hfRes.found, true);
+    assert.equal(hfRes.otp, "918273");
+
+    // Muse queries next on the exact same inbox and must NOT hit Higgsfield's SKIP cache
+    const museRes = await otpLookup.latestOtp(TARGET, { provider: "muse" });
+    assert.equal(museRes.found, true);
+    assert.equal(museRes.otp, "048291");
+
+    // Higgsfield still returns its own code
+    const hfAgain = await otpLookup.latestOtp(TARGET, { provider: "higgsfield" });
+    assert.equal(hfAgain.otp, "918273");
+
+    // Muse also supports Meta Account emails (6-digit login and 8-digit reset codes)
+    workerMail.close();
+    const metaReset = makeMail(NEW_ID, {
+      from: "Meta <notification@email.meta.com>",
+      subject: "Your password reset request",
+      otp: null,
+      text: "",
+      html: "<p>Confirmation code</p><b>44560072</b>",
+      receivedAt: now - 500,
+    });
+    globalThis.fetch = async () => jsonResponse({
+      ok: true,
+      revision: 2,
+      messages: [{ id: metaReset.id, from: metaReset.from, subject: metaReset.subject, receivedAt: metaReset.receivedAt }],
+      data: metaReset,
+    });
+    const metaRes = await otpLookup.latestOtp(TARGET, { provider: "muse" });
+    assert.equal(metaRes.found, true);
+    assert.equal(metaRes.otp, "44560072");
+  });
+});

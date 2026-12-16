@@ -27,15 +27,21 @@ const OTP_STATE_META = Object.freeze({
   }),
 });
 
+function digitSepIndex(length) {
+  return length === 8 ? 4 : 3;
+}
+
 function formatCodeForAria(code) {
-  if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
-  if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
+  if (code.length >= 6 && code.length <= 8) {
+    const sep = digitSepIndex(code.length);
+    return `${code.slice(0, sep)} ${code.slice(sep)}`;
+  }
   return code;
 }
 
 function buildDigitsMarkup(code, withPop) {
   const len = code.length;
-  const sepIndex = len === 8 ? 4 : 3;
+  const sepIndex = digitSepIndex(len);
   const digitClass = withPop ? "otp-digit pop" : "otp-digit";
   let html = "";
   for (let i = 0; i < len; i += 1) {

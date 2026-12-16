@@ -252,3 +252,45 @@ test("outlook microsoftInbox caps at 20, skips drafts/+tag, issues mailToken, an
     );
   });
 });
+
+test("outlook latestOtp supports Muse provider and isolates message cache from Higgsfield while sharing OAuth2 token", async () => {
+  await withOutlookTestEnv(async () => {
+    let tokenCalls = 0;
+    const museMsg = graphMsg("AQMkMuse01==", {
+      subject: "529104 is your Muse verification code",
+      from: { emailAddress: { name: "Muse", address: "noreply@muse.ai" } },
+      bodyPreview: "Your Muse code is 529104.",
+      body: { contentType: "text", content: "Your Muse verification code is 529104." },
+      receivedDateTime: isoAgo(10),
+    });
+    const hfMsg = graphMsg("AQMkHf01==", {
+      subject: "041863 is your verification code",
+      from: { emailAddress: { name: "Higgsfield AI", address: "notifications@higgsfield.ai" } },
+      body: { contentType: "html", content: "<p>Verification code</p><b>041863</b>" },
+      receivedDateTime: isoAgo(25),
+    });
+    const byId = new Map([[museMsg.id, museMsg], [hfMsg.id, hfMsg]]);
+
+    globalThis.fetch = async (url) => {
+      const str = String(url);
+      if (str === outlookMail.TOKEN_URL) {
+        tokenCalls += 1;
+        return jsonResp({ access_token: "shared-tok", expires_in: 3600 });
+      }
+      if (str.includes("/me/messages?")) {
+        return jsonResp({ value: [museMsg, hfMsg].map(({ body, ...rest }) => rest) });
+      }
+      const id = decodeURIComponent(new URL(str).pathname.split("/").pop());
+      return byId.has(id) ? jsonResp(byId.get(id)) : jsonResp({ error: "not found" }, 404);
+    };
+
+    const hfRes = await otpLookup.latestOtp(FULL_LINE, { provider: "higgsfield" });
+    const museRes = await otpLookup.latestOtp(FULL_LINE, { provider: "muse" });
+
+    assert.equal(hfRes.found, true);
+    assert.equal(hfRes.otp, "041863");
+    assert.equal(museRes.found, true);
+    assert.equal(museRes.otp, "529104");
+    assert.equal(tokenCalls, 1, "OAuth2 access token is reused across providers");
+  });
+});

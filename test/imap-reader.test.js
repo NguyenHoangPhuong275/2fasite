@@ -254,3 +254,65 @@ test("GuardedImapClient handles fragmented chunk reads and ImapPool sweeps expir
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("iCloud IMAP reader isolates Higgsfield and Muse caches on the same pooled connection", async () => {
+  const now = Date.now();
+  const hfHeader = [
+    "From: Higgsfield <noreply@higgsfield.ai>",
+    "To: reader@icloud.com",
+    "Subject: 111222 is your verification code",
+    `Date: ${new Date(now - 5000).toUTCString()}`,
+    "",
+  ].join("\r\n");
+  const museHeader = [
+    "From: Muse <noreply@mail.muse.ai>",
+    "To: reader@icloud.com",
+    "Subject: 654321 is your Muse verification code",
+    `Date: ${new Date(now - 3000).toUTCString()}`,
+    "",
+  ].join("\r\n");
+
+  const messages = [
+    { uid: 302, internalDate: formatImapDate(now - 3000), headers: museHeader, raw: `${museHeader}\r\nCode 654321` },
+    { uid: 301, internalDate: formatImapDate(now - 5000), headers: hfHeader, raw: `${hfHeader}\r\nCode 111222` },
+  ];
+
+  const fake = await startFakeImapServer({ messages });
+  const pool = new ImapPool({ capacity: 2, idleSeconds: 300, connectFn: fake.connectFn });
+
+  const prev = {
+    DEFAULT_HOST: process.env.DEFAULT_HOST,
+    DEFAULT_PORT: process.env.DEFAULT_PORT,
+    DEFAULT_USER: process.env.DEFAULT_USER,
+    DEFAULT_PASS: process.env.DEFAULT_PASS,
+  };
+  config.setEnvFilePath(path.join(config.PROJECT_ROOT, "__nonexistent_imap_muse_test.env"));
+  process.env.DEFAULT_HOST = "127.0.0.1";
+  process.env.DEFAULT_PORT = String(fake.port);
+  process.env.DEFAULT_USER = "vault@icloud.com";
+  process.env.DEFAULT_PASS = "app-pass";
+
+  try {
+    const hf = await imapReader.latestOtp("reader@icloud.com", { pool, provider: "higgsfield" });
+    const muse = await imapReader.latestOtp("reader@icloud.com", { pool, provider: "muse" });
+    const hfAgain = await imapReader.latestOtp("reader@icloud.com", { pool, provider: "higgsfield" });
+
+    assert.equal(hf.found, true);
+    assert.equal(hf.otp, "111222");
+    assert.equal(muse.found, true);
+    assert.equal(muse.otp, "654321");
+    assert.equal(hfAgain.otp, "111222");
+    assert.equal(fake.getConnections(), 1, "pooled connection shared safely between providers");
+    assert.ok(fake.commands.includes('UID SEARCH FROM "higgsfield" TEXT "reader@icloud.com"'));
+    assert.ok(fake.commands.includes('UID SEARCH FROM "muse" TEXT "reader@icloud.com"'));
+    assert.ok(fake.commands.includes('UID SEARCH FROM "meta" TEXT "reader@icloud.com"'));
+  } finally {
+    pool.close();
+    await fake.close();
+    config.setEnvFilePath(null);
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

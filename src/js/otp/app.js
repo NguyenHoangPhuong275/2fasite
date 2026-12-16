@@ -8,27 +8,27 @@ import {
   MODE_CONFIG,
   MODE_HIGGSFIELD,
   MODE_MICROSOFT,
+  MODE_ORDER,
   OTP_CLOCK_SYNC_ERROR_TEXT,
   OTP_DEFAULT_PERIOD_SECONDS,
   OTP_EMPTY_CODE,
   OTP_INVALID_SECRET_TEXT,
   POLL_INTERVAL_MS,
   UI_TICK_MAX_DELAY_MS,
+  isValidMode,
 } from "./constants.js";
 import { parseLookupInput, runMailLookup } from "./mail-client.js";
 import { parseInputToTotp } from "./totp.js";
 import { createOtpView } from "./view.js";
 
-const ALT_MODE_KEYS = Object.freeze({
-  1: MODE_2FA,
-  2: MODE_HIGGSFIELD,
-  3: MODE_MICROSOFT,
-});
+const ALT_MODE_KEYS = Object.freeze(
+  Object.fromEntries(MODE_ORDER.map((mode, index) => [String(index + 1), mode])),
+);
 
 function readInitialMode() {
   try {
     const param = new URL(window.location.href).searchParams.get("mode");
-    if (param === MODE_HIGGSFIELD || param === MODE_MICROSOFT) {
+    if (isValidMode(param)) {
       return param;
     }
   } catch {
@@ -394,7 +394,7 @@ export function initOtpApp() {
       currentCode = outcome.data.otp;
       view.renderDigits(currentCode);
       view.setStageBadge({
-        text: MODE_CONFIG[MODE_HIGGSFIELD].stageActiveBadge,
+        text: (MODE_CONFIG[mode] || MODE_CONFIG[MODE_HIGGSFIELD]).stageActiveBadge,
         tone: "success",
         icon: "check",
       });
@@ -477,10 +477,7 @@ export function initOtpApp() {
   }
 
   function switchMode(nextMode) {
-    if (nextMode !== MODE_2FA && nextMode !== MODE_HIGGSFIELD && nextMode !== MODE_MICROSOFT) {
-      return;
-    }
-    if (nextMode === activeMode) {
+    if (!isValidMode(nextMode) || nextMode === activeMode) {
       return;
     }
     activeMode = nextMode;

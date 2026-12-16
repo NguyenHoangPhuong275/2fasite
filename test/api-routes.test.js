@@ -118,6 +118,53 @@ test("API routes enforce origin security, validate payloads without echoing secr
     assert.ok(prevRes.getHeader("cache-control").includes("no-store"));
     assert.ok(prevRes.getBody().includes("<b>7392018</b>"));
     assert.ok(!prevRes.getBody().includes("<script>"));
+
+    // 5. Muse GET & POST lookup routes return Muse OTP without affecting Higgsfield
+    const museMsgId = "22222222-2222-2222-2222-222222222222";
+    const museRecord = {
+      id: museMsgId,
+      to: "reader@kenjaku.online",
+      from: "Muse <noreply@muse.ai>",
+      subject: "Verify your email",
+      receivedAt: Date.now() - 1000,
+      text: "Your Muse verification code is 847291.",
+    };
+    globalThis.fetch = async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/mail/messages") {
+        return new Response(JSON.stringify({
+          ok: true,
+          revision: 1,
+          messages: [{ id: museMsgId, from: museRecord.from, subject: museRecord.subject, receivedAt: museRecord.receivedAt }],
+          data: museRecord,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ ok: true, data: museRecord }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const museGetRes = createMockRes();
+    await latestHandler({
+      method: "GET",
+      url: "/api/otp/latest?target=reader%40kenjaku.online&mode=muse",
+      headers: { host: "dovie.site", "sec-fetch-site": "same-origin" },
+    }, museGetRes);
+    assert.equal(museGetRes.statusCode, 200);
+    assert.equal(museGetRes.getJson().found, true);
+    assert.equal(museGetRes.getJson().otp, "847291");
+
+    const musePostRes = createMockRes();
+    await latestHandler({
+      method: "POST",
+      url: "/api/otp/latest",
+      headers: { host: "localhost:5173", origin: "http://localhost:5173" },
+      body: { target: "reader@kenjaku.online", mode: "muse" },
+    }, musePostRes);
+    assert.equal(musePostRes.statusCode, 200);
+    assert.equal(musePostRes.getJson().found, true);
+    assert.equal(musePostRes.getJson().otp, "847291");
   } finally {
     globalThis.fetch = originalFetch;
     workerMail.close();
