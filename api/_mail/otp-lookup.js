@@ -88,7 +88,7 @@ export async function microsoftInbox(value, { summaryOnly = false } = {}) {
     return workerMail.microsoftInbox(target, { summaryOnly });
   }
   throw new ConfigurationError(
-    "Chế độ hộp thư Microsoft hỗ trợ email Worker Mail, chuỗi email|pass|refresh_token|client_id hoặc email đã lưu trong mail.txt.",
+    "Chế độ hộp thư Microsoft hỗ trợ email Worker Mail, chuỗi email|pass|refresh_token|client_id hoặc email đã cấu hình sẵn.",
   );
 }
 

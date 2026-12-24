@@ -1,3 +1,5 @@
+import { getEnvStr } from "./_mail/config.js";
+
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 function getHeader(req, name) {
@@ -13,9 +15,24 @@ function parseUrl(value) {
   }
 }
 
+function normalizeHost(rawHost) {
+  return String(rawHost || "").split(",")[0].trim().toLowerCase();
+}
+
+function extractHostname(hostHeader) {
+  const host = normalizeHost(hostHeader);
+  if (!host) return "";
+  if (host.startsWith("[")) {
+    const end = host.indexOf("]");
+    return end === -1 ? "" : host.slice(0, end + 1);
+  }
+  const colon = host.indexOf(":");
+  return colon === -1 ? host : host.slice(0, colon);
+}
+
 function getAllowedOrigins() {
   return new Set(
-    String(process.env.ALLOWED_ORIGINS || "")
+    getEnvStr("ALLOWED_ORIGINS", "")
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
@@ -24,11 +41,16 @@ function getAllowedOrigins() {
 
 function isTrustedUrl(value, req) {
   const url = parseUrl(value);
-  const requestHost = (getHeader(req, "x-forwarded-host") || getHeader(req, "host")).toLowerCase();
+  const requestHost = normalizeHost(getHeader(req, "x-forwarded-host") || getHeader(req, "host"));
   if (!url || !requestHost) return false;
-  return url.host.toLowerCase() === requestHost
-    || LOOPBACK_HOSTNAMES.has(url.hostname.toLowerCase())
-    || getAllowedOrigins().has(url.origin);
+  if (url.host.toLowerCase() === requestHost) {
+    return true;
+  }
+  const isLoopbackTarget = LOOPBACK_HOSTNAMES.has(extractHostname(requestHost));
+  if (isLoopbackTarget && LOOPBACK_HOSTNAMES.has(url.hostname.toLowerCase())) {
+    return true;
+  }
+  return getAllowedOrigins().has(url.origin);
 }
 
 export function applyCors(req, res, options = {}) {

@@ -48,8 +48,11 @@ let lastToken = "";
 let lastTokenHash = "";
 
 function isHostedRuntime(env) {
-  return process.env.APP_ENV === "production"
-    || getEnvStr("APP_ENV", "", env) === "production";
+  const appEnv = getEnvStr("APP_ENV", "", env).toLowerCase();
+  if (appEnv) {
+    return appEnv === "production";
+  }
+  return getEnvStr("NODE_ENV", "", env).toLowerCase() === "production";
 }
 
 export function configuredDomains() {

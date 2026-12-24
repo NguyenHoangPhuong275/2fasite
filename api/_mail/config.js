@@ -151,8 +151,12 @@ export function getEnvValues() {
 }
 
 export function getEnvStr(key, defaultValue = "", values = getEnvValues()) {
+  const procValue = process.env[key];
+  if (typeof procValue === "string" && procValue.trim() !== "") {
+    return procValue.trim();
+  }
   const value = values[key];
-  if (typeof value === "string") {
+  if (typeof value === "string" && value.trim() !== "") {
     return value.trim();
   }
   return typeof defaultValue === "string" ? defaultValue.trim() : "";

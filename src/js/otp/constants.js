@@ -63,7 +63,7 @@ export const MODE_CONFIG = Object.freeze({
     loadingButton: "Lấy mã",
     idleHint: "",
     stageIdleBadge: "Chờ khóa",
-    stageActiveBadge: "Cục bộ",
+    stageActiveBadge: "Hợp lệ",
     stageIdleNote: "",
     stageActiveNote: OTP_COPY_HINT_TEXT,
     autocapitalize: "characters",

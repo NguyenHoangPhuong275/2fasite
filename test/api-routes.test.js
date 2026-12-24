@@ -332,3 +332,75 @@ test("createAppServer serves /api/* JSON, static dist/ with security headers, an
     await fs.rm(tmpDist, { recursive: true, force: true });
   }
 });
+
+test("origin security rejects localhost on deployed hosts, reads ALLOWED_ORIGINS from .env, and handles proxy host chains", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "2fasite-env-"));
+  const envFile = path.join(tmpDir, ".env");
+  await fs.writeFile(envFile, "ALLOWED_ORIGINS=https://portal.dovie.site\nWORKER_MAIL_DOMAINS=custom.example\n");
+  const prevAllowed = process.env.ALLOWED_ORIGINS;
+  const prevAppEnv = process.env.APP_ENV;
+  const prevNodeEnv = process.env.NODE_ENV;
+  delete process.env.ALLOWED_ORIGINS;
+  delete process.env.APP_ENV;
+  process.env.NODE_ENV = "production";
+  config.setEnvFilePath(envFile);
+  workerMail.close();
+
+  try {
+    // 1. Localhost origin must NOT be trusted against a non-loopback deployed host
+    const localToProd = createMockRes();
+    await timeHandler({
+      method: "GET",
+      url: "/api/time",
+      headers: { host: "dovie.site", origin: "http://localhost:5173" },
+    }, localToProd);
+    assert.equal(localToProd.statusCode, 403);
+
+    // 2. Localhost cross-port remains allowed when target host is also loopback
+    const localToLocal = createMockRes();
+    await timeHandler({
+      method: "GET",
+      url: "/api/time",
+      headers: { host: "127.0.0.1:3000", origin: "http://localhost:5173" },
+    }, localToLocal);
+    assert.equal(localToLocal.statusCode, 200);
+
+    // 3. ALLOWED_ORIGINS from .env is honored without process.env
+    const allowedFromEnv = createMockRes();
+    await timeHandler({
+      method: "GET",
+      url: "/api/time",
+      headers: { host: "dovie.site", origin: "https://portal.dovie.site" },
+    }, allowedFromEnv);
+    assert.equal(allowedFromEnv.statusCode, 200);
+    assert.equal(allowedFromEnv.getHeader("access-control-allow-origin"), "https://portal.dovie.site");
+
+    // 4. Multi-hop X-Forwarded-Host uses the first host cleanly
+    const proxyChain = createMockRes();
+    await timeHandler({
+      method: "GET",
+      url: "/api/time",
+      headers: {
+        host: "127.0.0.1:3000",
+        "x-forwarded-host": "dovie.site, internal-proxy",
+        origin: "https://dovie.site",
+      },
+    }, proxyChain);
+    assert.equal(proxyChain.statusCode, 200);
+
+    // 5. NODE_ENV=production enables hosted worker domains even when APP_ENV is unset
+    const domains = workerMail.configuredDomains();
+    assert.equal(domains.has("kenjaku.online"), true);
+    assert.equal(domains.has("custom.example"), true);
+  } finally {
+    workerMail.close();
+    config.setEnvFilePath(null);
+    if (prevAllowed === undefined) delete process.env.ALLOWED_ORIGINS;
+    else process.env.ALLOWED_ORIGINS = prevAllowed;
+    if (prevAppEnv === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = prevAppEnv;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -29,7 +29,7 @@ npm run build
 npm start
 ```
 
-Mặc định `server.js` lắng nghe ở `127.0.0.1:3000` (tùy chỉnh qua `HOST`, `PORT` trong `.env` hoặc biến môi trường) và phục vụ cả `dist/` lẫn `/api/*`. Nếu đứng sau Nginx, cấu hình proxy `/api/` về Node (truyền `Host` và `X-Forwarded-Host`):
+Mặc định `server.js` lắng nghe ở `0.0.0.0:3000` (tùy chỉnh qua `HOST`, `PORT` trong `.env` hoặc biến môi trường; đặt `HOST=127.0.0.1` / `BIND_HOST=127.0.0.1` nếu chỉ mở qua Nginx cùng máy) và phục vụ cả `dist/` lẫn `/api/*`. Nếu đứng sau Nginx, cấu hình proxy `/api/` về Node (truyền `Host` và `X-Forwarded-Host`):
 
 ```nginx
 location /api/ {

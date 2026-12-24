@@ -7,7 +7,7 @@ import { getEnvStr, getEnvValues, PROJECT_ROOT } from "./api/_mail/config.js";
 import { dispatchApiRequest, extractPathname, sendApiJson } from "./api/_router.js";
 
 const DEFAULT_DIST_DIR = path.join(PROJECT_ROOT, "dist");
-const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_HOST = "0.0.0.0";
 const DEFAULT_PORT = 3000;
 
 const DOCUMENT_SECURITY_HEADERS = Object.freeze({
@@ -157,7 +157,9 @@ export function createAppServer({ distDir = DEFAULT_DIST_DIR } = {}) {
   const resolvedDist = path.resolve(distDir);
   let realDist = resolvedDist;
   try {
-    realDist = fs.realpathSync(resolvedDist);
+    realDist = typeof fs.realpathSync.native === "function"
+      ? fs.realpathSync.native(resolvedDist)
+      : fs.realpathSync(resolvedDist);
   } catch {
   }
   const safePrefix = realDist.endsWith(path.sep) ? realDist : `${realDist}${path.sep}`;
@@ -187,8 +189,8 @@ export function createAppServer({ distDir = DEFAULT_DIST_DIR } = {}) {
 
 function readListenConfig() {
   const env = getEnvValues();
-  const host = (process.env.HOST || getEnvStr("HOST", "", env) || DEFAULT_HOST).trim();
-  const rawPort = process.env.PORT ?? getEnvStr("PORT", "", env);
+  const host = getEnvStr("HOST", DEFAULT_HOST, env) || DEFAULT_HOST;
+  const rawPort = getEnvStr("PORT", "", env);
   const parsedPort = rawPort ? Number.parseInt(String(rawPort), 10) : DEFAULT_PORT;
   const port = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535
     ? parsedPort
